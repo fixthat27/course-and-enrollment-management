@@ -15,3 +15,4 @@ CREATE TABLE dbo.Users (
     CONSTRAINT CK_Users_Role
         CHECK (role IN (N'Student', N'Lecturer', N'Manager'))
 );
+
