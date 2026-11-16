@@ -1,27 +1,27 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, Field
 
 class CreateCourseRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=150)
+    title: str = Field(min_length=1, max_length=150)
     description: str | None = Field(default=None, max_length=500)
-    start_date: datetime
-    end_date: datetime
+    department: str = Field(min_length=1, max_length=100)
+    credits: int = Field(ge=1, le=5)
     status: Literal["Active", "Inactive"] = "Active"
 
-class CourseResponse(BaseModel):
+class CourseInformationResponse(BaseModel):
     id: int
-    name: str
+    title: str
     description: str | None
-    start_date: datetime
-    end_date: datetime
+    department: str
+    credits: int
     status: str
     
 class UpdateCourseRequest(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=150)
+    title: str | None = Field(default=None, min_length=1, max_length=150)
     description: str | None = Field(default=None, max_length=500)
-    start_date: datetime | None = None
-    end_date: datetime | None = None
+    department: str | None = Field(default=None, min_length=1, max_length=100)
+    credits: int | None = Field(default=None, ge=1, le=5)
     status: Literal["Active", "Inactive"] | None = None
-    
+
