@@ -21,7 +21,8 @@ CREATE TABLE dbo.StudentCourseRequests (
     student_id INT NOT NULL,
     offering_id INT NOT NULL,
     status VARCHAR(20) NOT NULL
-        CONSTRAINT DF_StudentCourseRequests_Status DEFAULT ('Selected'),
+        CONSTRAINT DF_StudentCourseRequests_Status
+        DEFAULT ('Selected'),
     selected_at DATETIME2 NULL,
     locked_at DATETIME2 NULL,
 
@@ -36,13 +37,15 @@ CREATE TABLE dbo.StudentCourseRequests (
         FOREIGN KEY (offering_id)
         REFERENCES dbo.CourseOfferings(id)
 );
+GO
 
 CREATE TABLE dbo.StudentClassRequests (
     id INT IDENTITY(1,1) NOT NULL,
     student_id INT NOT NULL,
     class_id INT NOT NULL,
     status VARCHAR(20) NOT NULL
-        CONSTRAINT DF_StudentClassRequests_Status DEFAULT ('Selected'),
+        CONSTRAINT DF_StudentClassRequests_Status
+        DEFAULT ('Selected'),
     selected_at DATETIME2 NULL,
     locked_at DATETIME2 NULL,
 
@@ -57,3 +60,4 @@ CREATE TABLE dbo.StudentClassRequests (
         FOREIGN KEY (class_id)
         REFERENCES dbo.CourseClasses(id)
 );
+GO
