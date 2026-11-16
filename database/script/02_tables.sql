@@ -70,7 +70,7 @@ CREATE TABLE dbo.CourseClasses (
 CREATE TABLE dbo.Terms (
     id INT IDENTITY(1, 1) PRIMARY KEY,
 
-    academic_year VARCHAR(20) NOT NULL,
+    academic_year INT NOT NULL,
     semester INT NOT NULL,
 )
 
