@@ -16,6 +16,80 @@ CREATE TABLE dbo.Users (
         CHECK (role IN (N'Student', N'Lecturer', N'Manager'))
 );
 
+---------- Academic Management Tables ----------
+/*  
+    Courses, 
+    Terms, 
+    CourseOfferings, 
+    CourseClasses, 
+    LecturersCourseAssignemnts
+*/
+CREATE TABLE dbo.Courses (
+    id INT IDENTITY(1, 1) PRIMARY KEY,
+
+    course_code VARCHAR(10) NOT NULL UNIQUE,
+    title NVARCHAR(255) NOT NULL,
+    description NVARCHAR(MAX) NULL,
+    credits INT NOT NULL,
+    department_id INT NOT NULL,
+        -- CONSTRAINT FK_Courses_Departments FOREIGN KEY REFERENCES dbo.Departments(id),
+    status VARCHAR(20) NOT NULL
+        CONSTRAINT DF_Courses_Status DEFAULT N'Active',
+)
+
+CREATE TABLE dbo.CourseOfferings (
+    id INT IDENTITY(1, 1) PRIMARY KEY,
+        -- CONSTRAINT FK_CourseOfferings_StudentCourseRequests FOREIGN KEY REFERENCES dbo.StudentCourseRequests(offering_id),
+
+    course_id INT NOT NULL 
+        CONSTRAINT FK_CourseOfferings_Courses FOREIGN KEY REFERENCES dbo.Courses(id),
+    term_id INT NOT NULL,
+    status VARCHAR(20) NOT NULL
+        CONSTRAINT DF_CourseOfferings_Status DEFAULT N'Open',
+
+)
+
+CREATE TABLE dbo.CourseClasses (
+    id INT IDENTITY(1, 1) PRIMARY KEY,
+
+    offering_id INT NOT NULL
+        CONSTRAINT FK_CourseClasses_CourseOfferings FOREIGN KEY REFERENCES dbo.CourseOfferings(id),
+    class_code VARCHAR(20) NOT NULL UNIQUE,
+    -- TODO: Uncomment foreign key constraint to Users table when merging.
+    lecturer_id INT NOT NULL
+        -- CONSTRAINT FK_CourseClasses_Users FOREIGN KEY REFERENCES dbo.Users(id),
+    room VARCHAR(50) NOT NULL,
+    day_of_week INT NOT NULL,
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL,
+    capacity INT NOT NULL,
+    status VARCHAR(20) NOT NULL
+        CONSTRAINT DF_CourseClasses_Status DEFAULT N'Open',
+)
+
+CREATE TABLE dbo.Terms (
+    id INT IDENTITY(1, 1) PRIMARY KEY,
+
+    academic_year INT NOT NULL,
+    semester INT NOT NULL,
+)
+
+CREATE TABLE dbo.LecturersCourseAssignments (
+    id INT IDENTITY(1, 1) PRIMARY KEY,
+
+    -- TODO: Uncomment foreign key constraint to Users table when merging.
+    lecturer_id INT NOT NULL
+        -- CONSTRAINT FK_LecturersCourseAssignments_Users FOREIGN KEY REFERENCES dbo.Users(id),
+    class_id INT NOT NULL
+        CONSTRAINT FK_LecturersCourseAssignments_CourseClasses FOREIGN KEY REFERENCES dbo.CourseClasses(id),
+)
+--------------------------------------------------
+
+---------- Request Management Tables ----------
+/*
+  StudentCourseRequests
+  StudentClassRequests
+*/
 CREATE TABLE dbo.StudentCourseRequests (
     id INT IDENTITY(1,1) NOT NULL,
     student_id INT NOT NULL,
@@ -37,7 +111,6 @@ CREATE TABLE dbo.StudentCourseRequests (
         FOREIGN KEY (offering_id)
         REFERENCES dbo.CourseOfferings(id)
 );
-GO
 
 CREATE TABLE dbo.StudentClassRequests (
     id INT IDENTITY(1,1) NOT NULL,
@@ -60,4 +133,4 @@ CREATE TABLE dbo.StudentClassRequests (
         FOREIGN KEY (class_id)
         REFERENCES dbo.CourseClasses(id)
 );
-GO
+--------------------------------------------------
