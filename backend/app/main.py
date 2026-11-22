@@ -1,7 +1,6 @@
 from fastapi import FastAPI, HTTPException
+from app.api import api_router
 from app.database.connection import get_connection
-from app.routers.auth import router as auth_router
-from app.routers.user import router as users_router
 
 app = FastAPI(
     title="Course Enrollment Management API",
@@ -33,5 +32,4 @@ def health_check():
         ) from exc
 
 
-app.include_router(auth_router, prefix="/api/v1")
-app.include_router(users_router, prefix="/api/v1")
+app.include_router(api_router)

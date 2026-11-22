@@ -26,30 +26,37 @@ FastAPI backend for managing courses and user enrollment with SQL Server persist
 course-and-enrollment-management/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py                 # FastAPI app + router registration
-│   │   ├── core/
+│   │   ├── main.py                 # FastAPI application
+│   │   ├── api.py                  # Unified API router registry (/api/v1)
+│   │   ├── core/                   # Shared infrastructure & utilities
 │   │   │   ├── config.py           # Environment-based settings
 │   │   │   ├── security.py         # Password hashing & JWT helpers
 │   │   │   └── exceptions.py       # Custom application exceptions
 │   │   ├── database/
 │   │   │   ├── connection.py       # pyodbc connection factory
 │   │   │   └── transaction.py      # transaction context manager
-│   │   ├── repositories/
-│   │   │   └── user_repository.py  # DB queries for Users table
-│   │   ├── routers/
-│   │   │   ├── auth.py             # /auth routes (login)
-│   │   │   └── user.py             # /users routes (CRUD)
-│   │   ├── schemas/
-│   │   │   ├── auth.py             # LoginRequest, Token, TokenData
-│   │   │   └── user.py             # UserCreate, UserUpdate, UserResponse
-│   │   └── services/
-│   │       ├── auth_service.py     # authenticate_user, get_current_user
-│   │       └── user_service.py     # list/find/create/update users
+│   │   ├── modules/                # Business-based domain modules
+│   │   │   ├── identity/           # Users & Authentication domain
+│   │   │   │   ├── dependencies.py # Auth & RBAC dependencies
+│   │   │   │   ├── repository.py   # DB queries for Users table
+│   │   │   │   ├── router.py       # /auth and /users endpoints
+│   │   │   │   ├── schemas.py      # User & Auth Pydantic models
+│   │   │   │   └── service.py      # Auth & User business logic
+│   │   │   └── courses/            # Course management domain
+│   │   │       ├── repository.py   # DB queries for Courses table
+│   │   │       ├── router.py       # /courses endpoints
+│   │   │       ├── schemas.py      # Course Pydantic models
+│   │   │       └── service.py      # Course business logic & validation
+│   │   ├── repositories/           # Backward-compatibility layer
+│   │   ├── routers/                # Backward-compatibility layer
+│   │   ├── schemas/                # Backward-compatibility layer
+│   │   └── services/               # Backward-compatibility layer
 │   ├── requirements.txt            # Python dependencies
 │   └── .env.example                # Environment variable template
 ├── database/
 │   ├── 01_database.sql             # CREATE DATABASE
-│   ├── 02_tables.sql               # CREATE TABLE dbo.Users
+│   ├── 02_tables.sql               # Tables definition
+│   ├── 03_constraints.sql          # Constraints definition
 │   └── 05_data.sql                 # Seed data
 └── README.md
 ```
@@ -143,6 +150,29 @@ Response:
   "password": "Str0ng!Pass",
   "full_name": "New User",
   "role": "Student",
+  "status": "Active"
+}
+```
+
+### Courses
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/v1/courses` | List all courses |
+| GET | `/api/v1/courses/{course_id}` | Get a course by ID |
+| POST | `/api/v1/courses` | Create a new course |
+| PATCH | `/api/v1/courses/{course_id}` | Partially update a course |
+| DELETE | `/api/v1/courses/{course_id}` | Delete a course |
+
+`POST /api/v1/courses` request body:
+
+```json
+{
+  "course_code": "IT3011",
+  "title": "Introduction to Databases",
+  "description": "Fundamentals of relational databases",
+  "credits": 3,
+  "department_id": 1,
   "status": "Active"
 }
 ```
