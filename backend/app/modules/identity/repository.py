@@ -7,7 +7,7 @@ def get_all_users():
         cursor = connection.cursor()
         cursor.execute("""
             SELECT id, email, full_name,
-                   dob, sex, role, status
+                   dob, gender, role, status
             FROM dbo.Users
             ORDER BY id
         """)
@@ -23,7 +23,7 @@ def get_user_by_email(email: str):
         cursor = connection.cursor()
         cursor.execute("""
             SELECT id, email, password_hash, full_name,
-                   dob, sex, role, status
+                   dob, gender, role, status
             FROM dbo.Users
             WHERE email = ?
         """, email)
@@ -42,7 +42,7 @@ def get_user_by_id(user_id: int):
         cursor = connection.cursor()
         cursor.execute("""
             SELECT id, email, full_name,
-                   dob, sex, role, status
+                   dob, gender, role, status
             FROM dbo.Users
             WHERE id = ?
         """, user_id)
@@ -62,7 +62,7 @@ def create_user(user_data: dict, password_hash: str):
         cursor.execute("""
             INSERT INTO dbo.Users (
                 email, password_hash, full_name,
-                dob, sex, role, status
+                dob, gender, role, status
             )
             OUTPUT INSERTED.id
             VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -71,7 +71,7 @@ def create_user(user_data: dict, password_hash: str):
             password_hash,
             user_data["full_name"],
             user_data.get("dob"),
-            user_data.get("sex"),
+            user_data.get("gender"),
             user_data["role"],
             user_data["status"],
         )
@@ -86,7 +86,7 @@ def create_user(user_data: dict, password_hash: str):
 
 
 def update_user(user_id: int, changes: dict):
-    allowed_fields = {"full_name", "dob", "sex", "status"}
+    allowed_fields = {"full_name", "dob", "gender", "status"}
     filtered_changes = {
         key: value
         for key, value in changes.items()
