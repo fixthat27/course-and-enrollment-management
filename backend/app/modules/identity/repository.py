@@ -1,11 +1,8 @@
-import pyodbc
-
 from app.database.connection import get_connection
 
 
 def get_all_users():
     connection = get_connection()
-
     try:
         cursor = connection.cursor()
         cursor.execute("""
@@ -14,19 +11,14 @@ def get_all_users():
             FROM dbo.Users
             ORDER BY id
         """)
-
         columns = [column[0] for column in cursor.description]
-        return [
-            dict(zip(columns, row))
-            for row in cursor.fetchall()
-        ]
+        return [dict(zip(columns, row)) for row in cursor.fetchall()]
     finally:
         connection.close()
 
 
 def get_user_by_email(email: str):
     connection = get_connection()
-
     try:
         cursor = connection.cursor()
         cursor.execute("""
@@ -35,12 +27,9 @@ def get_user_by_email(email: str):
             FROM dbo.Users
             WHERE email = ?
         """, email)
-
         row = cursor.fetchone()
-
         if row is None:
             return None
-
         columns = [column[0] for column in cursor.description]
         return dict(zip(columns, row))
     finally:
@@ -49,7 +38,6 @@ def get_user_by_email(email: str):
 
 def get_user_by_id(user_id: int):
     connection = get_connection()
-
     try:
         cursor = connection.cursor()
         cursor.execute("""
@@ -58,12 +46,9 @@ def get_user_by_id(user_id: int):
             FROM dbo.Users
             WHERE id = ?
         """, user_id)
-
         row = cursor.fetchone()
-
         if row is None:
             return None
-
         columns = [column[0] for column in cursor.description]
         return dict(zip(columns, row))
     finally:
@@ -72,7 +57,6 @@ def get_user_by_id(user_id: int):
 
 def create_user(user_data: dict, password_hash: str):
     connection = get_connection()
-
     try:
         cursor = connection.cursor()
         cursor.execute("""
@@ -91,11 +75,9 @@ def create_user(user_data: dict, password_hash: str):
             user_data["role"],
             user_data["status"],
         )
-
         user_id = cursor.fetchone()[0]
         connection.commit()
         return user_id
-
     except Exception:
         connection.rollback()
         raise
@@ -104,26 +86,21 @@ def create_user(user_data: dict, password_hash: str):
 
 
 def update_user(user_id: int, changes: dict):
-    allowed_fields = {"full_name", "sex", "status"}
-    changes = {
+    allowed_fields = {"full_name", "dob", "sex", "status"}
+    filtered_changes = {
         key: value
         for key, value in changes.items()
         if key in allowed_fields
     }
 
-    if not changes:
+    if not filtered_changes:
         return get_user_by_id(user_id)
 
     connection = get_connection()
-
     try:
         cursor = connection.cursor()
-
-        # Tên cột lấy từ allowlist, giá trị vẫn dùng parameter.
-        set_clause = ", ".join(
-            f"{column} = ?" for column in changes
-        )
-        values = list(changes.values())
+        set_clause = ", ".join(f"{column} = ?" for column in filtered_changes)
+        values = list(filtered_changes.values())
 
         cursor.execute(
             f"UPDATE dbo.Users SET {set_clause} WHERE id = ?",
@@ -136,7 +113,6 @@ def update_user(user_id: int, changes: dict):
             return None
 
         connection.commit()
-
     except Exception:
         connection.rollback()
         raise
