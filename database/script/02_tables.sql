@@ -1,19 +1,44 @@
-CREATE TABLE dbo.Users (
-    id INT IDENTITY(1,1) PRIMARY KEY,
-
-    email NVARCHAR(255) NOT NULL UNIQUE,
-    password_hash NVARCHAR(255) NOT NULL,
+CREATE TABLE Departments (
+    id INT IDENTITY(1,1) NOT NULL,
+    name NVARCHAR(150) NOT NULL,
+    email VARCHAR(255) NULL,
     
+    CONSTRAINT PK_Departments PRIMARY KEY (id)
+);
+
+CREATE TABLE Users (
+    id INT IDENTITY(1,1) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
     full_name NVARCHAR(150) NOT NULL,
     dob DATE NULL,
-    sex NVARCHAR(20) NULL,
-    role NVARCHAR(20) NOT NULL,
+    gender VARCHAR(20) NULL,
+    role VARCHAR(20) NOT NULL,
+    status VARCHAR(20) NOT NULL,
     
-    status NVARCHAR(20) NOT NULL
-        CONSTRAINT DF_Users_Status DEFAULT N'Undergraduated',
+    CONSTRAINT PK_Users PRIMARY KEY (id)
+);
 
-    CONSTRAINT CK_Users_Role
-        CHECK (role IN (N'Student', N'Lecturer', N'Manager'))
+CREATE TABLE Managers (
+    user_id INT NOT NULL,
+    manager_code VARCHAR(20) NOT NULL,
+    
+    CONSTRAINT PK_Managers PRIMARY KEY (user_id),
+    CONSTRAINT FK_Managers_Users FOREIGN KEY (user_id) 
+        REFERENCES Users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE Students (
+    user_id INT NOT NULL,
+    student_code VARCHAR(20) NOT NULL,
+    department_id INT NULL,
+    admission_year INT NULL,
+    
+    CONSTRAINT PK_Students PRIMARY KEY (user_id),
+    CONSTRAINT FK_Students_Users FOREIGN KEY (user_id) 
+        REFERENCES Users(id) ON DELETE CASCADE,
+    CONSTRAINT FK_Students_Departments FOREIGN KEY (department_id) 
+        REFERENCES Departments(id) ON DELETE SET NULL
 );
 --------------------------------------------------
 ---------- Student Enrollments Table ----------
@@ -22,6 +47,18 @@ CREATE TABLE dbo.StudentEnrollments (
     id INT IDENTITY(1,1) NOT NULL
         CONSTRAINT PK_StudentEnrollments PRIMARY KEY CLUSTERED,
 
+CREATE TABLE Lecturers (
+    user_id INT NOT NULL,
+    lecturer_code VARCHAR(20) NOT NULL,
+    department_id INT NULL,
+    
+    CONSTRAINT PK_Lecturers PRIMARY KEY (user_id),
+    CONSTRAINT FK_Lecturers_Users FOREIGN KEY (user_id) 
+        REFERENCES Users(id) ON DELETE CASCADE,
+    CONSTRAINT FK_Lecturers_Departments FOREIGN KEY (department_id) 
+        REFERENCES Departments(id) ON DELETE SET NULL
+);
+GO
     course_request_id INT NOT NULL
         -- CONSTRAINT UQ_Enrollment_CourseRequest UNIQUE NONCLUSTERED
         -- CONSTRAINT FK_Enrollment_CourseRequest
