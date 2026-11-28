@@ -28,6 +28,7 @@ def test_authenticate_user_invalid_password():
         "id": 1,
         "email": "test@edu.vn",
         "password_hash": hash_password("CorrectPass"),
+        "status": "Active",
     }
     with patch("app.modules.identity.repository.get_user_by_email", return_value=fake_user):
         with pytest.raises(AuthError, match="Invalid credentials"):
@@ -41,13 +42,14 @@ def test_authenticate_user_not_found():
 
 
 def test_create_user_duplicate_email():
-    existing = [{"id": 1, "email": "exists@edu.vn"}]
+    existing = {"id": 1, "email": "exists@edu.vn"}
     payload = UserCreate(
         email="exists@edu.vn",
         password="ValidPassword123",
         full_name="User Test",
         role="Student",
+        profile={"student_code": "SV001"},
     )
-    with patch("app.modules.identity.repository.get_all_users", return_value=existing):
-        with pytest.raises(ValueError, match="Email already exists"):
+    with patch("app.modules.identity.repository.get_user_by_email", return_value=existing):
+        with pytest.raises(service.IdentityError, match="Email already exists"):
             service.create_user(payload)
