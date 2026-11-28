@@ -24,25 +24,25 @@ SET IDENTITY_INSERT dbo.Users ON;
 
 INSERT INTO dbo.Users (id, email, password_hash, full_name, dob, gender, role, status) VALUES
 -- Managers (IDs 1..3)
-(1, 'admin.pdt@hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Nguyễn Văn Quản Trị', '1980-05-15', 'Male', 'Manager', 'Active'),
-(2, 'giaovu.cntt@hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Trần Thị Thu Hà', '1985-08-20', 'Female', 'Manager', 'Active'),
-(3, 'giaovu.dt@hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Lê Hoàng Nam', '1988-11-02', 'Male', 'Manager', 'Active'),
+(1, 'admin.pdt@hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$NNf+PddoWZ2dGxRWvDCVmQ$9fOrJCsy8w4BUYNrNSgThQjunTYpzrTS0QLP7xGA+VU', N'Nguyễn Văn Quản Trị', '1980-05-15', 'Male', 'Manager', 'Active'),
+(2, 'giaovu.cntt@hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$VtXfWm/pob0QA8EdKe4ifg$0mggNmguuuUB22t4e3wj84wdOS+ikI91dgrvN7BdLEk', N'Trần Thị Thu Hà', '1985-08-20', 'Female', 'Manager', 'Active'),
+(3, 'giaovu.dt@hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$GyX26Xbn4RYQB/jKO3UOvg$TpUe5L/S09ogNTzQJPg76zdntOh5Xa1V4idOYPdbJtc', N'Lê Hoàng Nam', '1988-11-02', 'Male', 'Manager', 'Active'),
 
 -- Lecturers (IDs 4..8)
-(4, 'hung.nq@hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'TS. Nguyễn Quốc Hùng', '1978-03-12', 'Male', 'Lecturer', 'Active'),
-(5, 'lan.pt@hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'PGS.TS. Phạm Thị Lan', '1975-07-25', 'Female', 'Lecturer', 'Active'),
-(6, 'minh.vh@hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'TS. Vũ Hoàng Minh', '1983-01-19', 'Male', 'Lecturer', 'Active'),
-(7, 'tuan.da@hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'ThS. Đặng Anh Tuấn', '1990-09-30', 'Male', 'Lecturer', 'Active'),
-(8, 'huong.nt@hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'TS. Ngô Thu Hương', '1982-12-10', 'Female', 'Lecturer', 'Inactive'),
+(4, 'hung.nq@hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$Corqp5X5wz3BtO75of7+gw$KnhRzW2zflovdV/dyRsseL1Ibh6SOsgUZYuFp+KakqI', N'TS. Nguyễn Quốc Hùng', '1978-03-12', 'Male', 'Lecturer', 'Active'),
+(5, 'lan.pt@hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$5TQRXIHvn0cHjRIplAWq0g$XLyMg2dqYCDqq0KJY7nfdAzd2wOG2HUTi2L6T8/+ASA', N'PGS.TS. Phạm Thị Lan', '1975-07-25', 'Female', 'Lecturer', 'Active'),
+(6, 'minh.vh@hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$M3sGhh0ssh20WxnlV7cj5Q$F3Y7moZVZJBcErTJ5pSr28ntBLNcb1mB0ossWxGL+XE', N'TS. Vũ Hoàng Minh', '1983-01-19', 'Male', 'Lecturer', 'Active'),
+(7, 'tuan.da@hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$YDEH+5kn3+UzlEcivCGy/w$aXAmMUdYevrOmUbiPAmAPCcUFOl3nup/Y5ZoIwgY6G8', N'ThS. Đặng Anh Tuấn', '1990-09-30', 'Male', 'Lecturer', 'Active'),
+(8, 'huong.nt@hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$bVr1jcIZVYESlSqxuO2rwQ$oNyZAzbfgQQZH9PmcGZ45eUaN7VsBqrZpDuUZgOmIFA', N'TS. Ngô Thu Hương', '1982-12-10', 'Female', 'Lecturer', 'Inactive'),
 
 -- Students (IDs 9..15)
-(9,  'thinh.pd2417200@sis.hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Phùng Đức Thịnh', '2006-02-11', 'Male', 'Student', 'Active'),
-(10, 'linh.hp2410102@sis.hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Hoàng Phương Linh', '2006-09-14', 'Female', 'Student', 'Active'),
-(11, 'bach.nx2315001@sis.hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Nguyễn Xuân Bách', '2005-02-14', 'Male', 'Student', 'Active'),
-(12, 'trang.nt2315088@sis.hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Nguyễn Thùy Trang', '2005-11-05', 'Female', 'Student', 'Active'),
-(13, 'khanh.ld2416300@sis.hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Lê Duy Khánh', '2006-06-21', 'Male', 'Student', 'Active'),
-(14, 'quan.pm2214019@sis.hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Phan Minh Quân', '2004-09-09', 'Male', 'Student', 'Suspended'),
-(15, 'mai.lt2518011@sis.hust.edu.vn', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', N'Lương Tuyết Mai', '2007-01-30', 'Female', 'Student', 'Active');
+(9,  'thinh.pd2417200@sis.hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$v98UobOVpMQXjtjRYg3wyA$BHlOSyy2FmDTi7j94oGRMGS+V6ZfT7p7R+CMWKbc/Vc', N'Phùng Đức Thịnh', '2006-02-11', 'Male', 'Student', 'Active'),
+(10, 'linh.hp2410102@sis.hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$l17ZH8uSBBxwG0m4TCstgg$JwI0nzEs5Crg9E0oJjIvO26IuFy3HuGaoV8Rs2jusYE', N'Hoàng Phương Linh', '2006-09-14', 'Female', 'Student', 'Active'),
+(11, 'bach.nx2315001@sis.hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$89/nZ3YapeUe3K9ahtsC6g$/a5YN5aPyZM/CAtAxxgQkCuzkNWzBwJSvD1FJF+jB8k', N'Nguyễn Xuân Bách', '2005-02-14', 'Male', 'Student', 'Active'),
+(12, 'trang.nt2315088@sis.hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$LsKLfbdbuXAxe7k7y71pUQ$CSxCIDndO2g/M+kOu8fa5Q79pmMBgGmqKFuU6ESZIx0', N'Nguyễn Thùy Trang', '2005-11-05', 'Female', 'Student', 'Active'),
+(13, 'khanh.ld2416300@sis.hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$O4DfmCD9sUyL0wIKxN+iyw$e5L6BAbDYAR9g2pdR0QZnP4VrMAHUfd4cu+sVP8ICBo', N'Lê Duy Khánh', '2006-06-21', 'Male', 'Student', 'Active'),
+(14, 'quan.pm2214019@sis.hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$MKE98AT/sULgsqAAdWQGYg$o1oQMF+lWoZMjtTilHfnkgUF0tZOl+46ZgaDadY5eeo', N'Phan Minh Quân', '2004-09-09', 'Male', 'Student', 'Suspended'),
+(15, 'mai.lt2518011@sis.hust.edu.vn', '$argon2id$v=19$m=65536,t=3,p=4$afGEuW+cH/c4Pc+WqSAVgQ$iHtxZM0Jro674UQN96xn3aBZsMPfl/cfyliusOw3fRg', N'Lương Tuyết Mai', '2007-01-30', 'Female', 'Student', 'Active');
 
 SET IDENTITY_INSERT dbo.Users OFF;
 GO
@@ -202,4 +202,66 @@ INSERT INTO dbo.StudentEnrollments (id, course_request_id, class_request_id, sta
 (8, 8, 8, 'Verified',  NULL, NULL, NULL);
 
 SET IDENTITY_INSERT dbo.StudentEnrollments OFF;
+GO
+
+-- Update sang dạng hash Argon2
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$NNf+PddoWZ2dGxRWvDCVmQ$9fOrJCsy8w4BUYNrNSgThQjunTYpzrTS0QLP7xGA+VU'
+WHERE id = 1 AND email = 'admin.pdt@hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$VtXfWm/pob0QA8EdKe4ifg$0mggNmguuuUB22t4e3wj84wdOS+ikI91dgrvN7BdLEk'
+WHERE id = 2 AND email = 'giaovu.cntt@hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$GyX26Xbn4RYQB/jKO3UOvg$TpUe5L/S09ogNTzQJPg76zdntOh5Xa1V4idOYPdbJtc'
+WHERE id = 3 AND email = 'giaovu.dt@hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$Corqp5X5wz3BtO75of7+gw$KnhRzW2zflovdV/dyRsseL1Ibh6SOsgUZYuFp+KakqI'
+WHERE id = 4 AND email = 'hung.nq@hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$5TQRXIHvn0cHjRIplAWq0g$XLyMg2dqYCDqq0KJY7nfdAzd2wOG2HUTi2L6T8/+ASA'
+WHERE id = 5 AND email = 'lan.pt@hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$M3sGhh0ssh20WxnlV7cj5Q$F3Y7moZVZJBcErTJ5pSr28ntBLNcb1mB0ossWxGL+XE'
+WHERE id = 6 AND email = 'minh.vh@hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$YDEH+5kn3+UzlEcivCGy/w$aXAmMUdYevrOmUbiPAmAPCcUFOl3nup/Y5ZoIwgY6G8'
+WHERE id = 7 AND email = 'tuan.da@hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$bVr1jcIZVYESlSqxuO2rwQ$oNyZAzbfgQQZH9PmcGZ45eUaN7VsBqrZpDuUZgOmIFA'
+WHERE id = 8 AND email = 'huong.nt@hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$v98UobOVpMQXjtjRYg3wyA$BHlOSyy2FmDTi7j94oGRMGS+V6ZfT7p7R+CMWKbc/Vc'
+WHERE id = 9 AND email = 'thinh.pd2417200@sis.hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$l17ZH8uSBBxwG0m4TCstgg$JwI0nzEs5Crg9E0oJjIvO26IuFy3HuGaoV8Rs2jusYE'
+WHERE id = 10 AND email = 'linh.hp2410102@sis.hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$89/nZ3YapeUe3K9ahtsC6g$/a5YN5aPyZM/CAtAxxgQkCuzkNWzBwJSvD1FJF+jB8k'
+WHERE id = 11 AND email = 'bach.nx2315001@sis.hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$LsKLfbdbuXAxe7k7y71pUQ$CSxCIDndO2g/M+kOu8fa5Q79pmMBgGmqKFuU6ESZIx0'
+WHERE id = 12 AND email = 'trang.nt2315088@sis.hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$O4DfmCD9sUyL0wIKxN+iyw$e5L6BAbDYAR9g2pdR0QZnP4VrMAHUfd4cu+sVP8ICBo'
+WHERE id = 13 AND email = 'khanh.ld2416300@sis.hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$MKE98AT/sULgsqAAdWQGYg$o1oQMF+lWoZMjtTilHfnkgUF0tZOl+46ZgaDadY5eeo'
+WHERE id = 14 AND email = 'quan.pm2214019@sis.hust.edu.vn';
+
+UPDATE dbo.Users
+SET password_hash = '$argon2id$v=19$m=65536,t=3,p=4$afGEuW+cH/c4Pc+WqSAVgQ$iHtxZM0Jro674UQN96xn3aBZsMPfl/cfyliusOw3fRg'
+WHERE id = 15 AND email = 'mai.lt2518011@sis.hust.edu.vn';
 GO

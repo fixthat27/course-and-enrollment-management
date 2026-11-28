@@ -84,8 +84,5 @@ token, try user filters, a create with a matching profile, PATCH with null dob,
 and a Student token on Manager routes (403). Creating test accounts should use
 a dedicated test database. Do not run destructive tests on the team's database.
 
-Seed hashes in `05_data.sql` are bcrypt, while the currently approved password
-helper uses Argon2 only. Seed login cannot be used to validate successful login;
-use a Manager with a valid Argon2 hash. No new hashing dependency or seed changes
-are included. Unknown hashes return a controlled 401. Supporting bcrypt requires
-a separate dependency decision.
+Seed hashes in `05_data.sql` use Argon2id and the documented demo password
+`123456`, compatible with the current password helper.
