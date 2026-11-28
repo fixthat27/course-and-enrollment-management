@@ -20,3 +20,13 @@ class AuthError(AppError):
 class EmailAlreadyExistsError(AppError):
     def __init__(self, message: str = "Email already exists"):
         super().__init__(message, status_code=409)
+
+
+class NotFoundError(AppError):
+    def __init__(self, message: str = "Resource not found"):
+        super().__init__(message, status_code=404)
+
+
+class ForbiddenError(AppError):
+    def __init__(self, message: str = "You do not have permission to perform this action"):
+        super().__init__(message, status_code=403)
