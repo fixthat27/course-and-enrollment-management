@@ -8,6 +8,7 @@ import re
 import pyodbc
 
 from app.core.exceptions import AppError
+from app.database.connection import get_connection
 from app.database.transaction import transaction
 from app.modules.registration import repository
 
@@ -30,14 +31,18 @@ def require_active_student(account):
         raise RegistrationError("FORBIDDEN", "Student role is required.", 403)
 
 
+def _check_student(cursor, student_id, *, write=False):
+    # The account may have changed since the HTTP dependency authenticated it.
+    require_active_student(repository.get_account(cursor, student_id))
+    profile = repository.get_student_profile(cursor, student_id, write=write)
+    if not profile or not profile["student_code"].strip() or profile["conflicting_profile"]:
+        raise RegistrationError("FORBIDDEN", "A valid student profile is required.", 403)
+
+
 @contextmanager
-def _student_cursor(student_id):
+def _student_write(student_id):
     with transaction() as connection, closing(connection.cursor()) as cursor:
-        # Recheck the account in the transaction in case it changed after authentication.
-        require_active_student(repository.get_account(cursor, student_id))
-        profile = repository.get_student_profile(cursor, student_id)
-        if not profile or not profile["student_code"].strip() or profile["conflicting_profile"]:
-            raise RegistrationError("FORBIDDEN", "A valid student profile is required.", 403)
+        _check_student(cursor, student_id, write=True)
         yield cursor
 
 
@@ -97,16 +102,10 @@ def _owned_course_request(cursor, student_id, request_id):
     return request
 
 
-def _require_locked_course(course_request):
-    if course_request["status"] != "Locked":
-        raise RegistrationError("COURSE_REQUEST_NOT_LOCKED", "Lock the course request first.", 409)
-
-
 def _validate_progress(row):
     course_request_id = row["course_request_id"]
-    if row["class_request_count"] > 1 or (row["enrollment_count"] or 0) > 1:
-        raise _integrity_error("Multiple class requests or enrollments", course_request_id)
-
+    if row["class_request_count"] > 1:
+        raise _integrity_error("Multiple class requests for one course request", course_request_id)
     if row["class_request_id"] is not None and (
         row["class_student_id"] != row["student_id"]
         or row["class_offering_id"] != row["offering_id"]
@@ -114,10 +113,8 @@ def _validate_progress(row):
     ):
         raise _integrity_error("Class request does not match a locked parent", course_request_id)
 
-    if row["enrollment_id"] is not None and (
-        row["enrolled_course_request_id"] != course_request_id
-        or row["enrolled_class_request_id"] != row["class_request_id"]
-        or row["class_request_status"] != "Locked"
+    if row["conflicting_enrollment"] or (
+        row["enrollment_id"] is not None and row["class_request_status"] != "Locked"
     ):
         raise _integrity_error("Enrollment does not match a locked class request", course_request_id)
 
@@ -126,17 +123,34 @@ def _validate_progress(row):
 
 
 @_retry_deadlocks
-def list_course_requests(student_id, filters):
-    with _student_cursor(student_id) as cursor:
-        result = repository.list_requests(cursor, student_id, filters)
+def _list_requests(student_id, filters, *, classes=False):
+    # The connection retains shared locks through the count and page reads.
+    with closing(get_connection()) as connection, closing(connection.cursor()) as cursor:
+        _check_student(cursor, student_id)
+        result = repository.list_requests(cursor, student_id, filters, classes=classes)
         for row in result["items"]:
             _validate_progress(row)
+            if classes:
+                row["id"] = row["class_request_id"]
+                row["status"] = row["class_request_status"]
+            else:
+                row["status"] = row["course_request_status"]
+                row["selected_at"] = row["course_selected_at"]
+                row["locked_at"] = row["course_locked_at"]
         return result
+
+
+def list_course_requests(student_id, filters):
+    return _list_requests(student_id, filters)
+
+
+def list_class_requests(student_id, filters):
+    return _list_requests(student_id, filters, classes=True)
 
 
 @_retry_deadlocks
 def create_course_request(student_id, offering_id):
-    with _student_cursor(student_id) as cursor:
+    with _student_write(student_id) as cursor:
         offering = repository.get_offering(cursor, offering_id)
         if offering is None:
             raise RegistrationError("OFFERING_NOT_FOUND", "Offering was not found.", 404)
@@ -159,7 +173,7 @@ def _delete_request():
 
 @_retry_deadlocks
 def delete_course_request(student_id, request_id):
-    with _student_cursor(student_id) as cursor:
+    with _student_write(student_id) as cursor:
         request = _owned_course_request(cursor, student_id, request_id)
         _check_selected(request)
         if request["locked_at"] is not None or repository.course_request_has_dependents(cursor, request_id):
@@ -171,7 +185,7 @@ def delete_course_request(student_id, request_id):
 
 @_retry_deadlocks
 def lock_course_requests(student_id, term_id):
-    with _student_cursor(student_id) as cursor:
+    with _student_write(student_id) as cursor:
         if not repository.term_exists(cursor, term_id):
             raise _not_found("Term")
         requests = repository.get_selected_course_requests(cursor, student_id, term_id)
@@ -187,14 +201,13 @@ def lock_course_requests(student_id, term_id):
         return {"term_id": term_id, "locked_count": len(locked_ids), "locked_request_ids": locked_ids}
 
 
-def _existing_class_request(cursor, course_request):
+def _class_request(cursor, course_request, request_id=None):
     course_request_id = course_request["id"]
-    requests = repository.get_class_requests_for_course(cursor, course_request_id)
-    if len(requests) > 1:
-        raise _integrity_error("Multiple class requests for the same course request", course_request_id)
-    if not requests:
+    request = repository.get_class_request(cursor, course_request_id, request_id)
+    if request is None:
         return None
-    request = requests[0]
+    if request["has_sibling"]:
+        raise _integrity_error("Multiple class requests for the same course request", course_request_id)
     if request["student_id"] != course_request["student_id"]:
         raise _integrity_error("Class request student differs from its parent", course_request_id)
     return request
@@ -221,14 +234,12 @@ def _existing_enrollment(cursor, course_request_id, request):
 
 
 def _owned_class_context(cursor, student_id, request_id):
-    course_request_id = repository.get_class_request_parent_id(cursor, student_id, request_id)
-    if course_request_id is None:
+    course_request = repository.get_course_request_for_class(cursor, student_id, request_id)
+    if course_request is None:
         raise _not_found("Class request")
-    course_request = _owned_course_request(cursor, student_id, course_request_id)
-    request = repository.get_class_request(cursor, course_request_id, request_id)
-    existing = _existing_class_request(cursor, course_request)
-    if request is None or existing != request:
-        raise _integrity_error("Class request changed during registration", course_request_id)
+    request = _class_request(cursor, course_request, request_id)
+    if request is None:
+        raise _integrity_error("Class request changed during registration", course_request["id"])
     return course_request, request
 
 
@@ -254,11 +265,11 @@ def _check_class_availability(cursor, class_row):
         raise RegistrationError("INTERNAL_ERROR", "Class capacity could not be verified.", 500)
 
 
-def _check_parent_offering(cursor, course_request):
+def _parent_offering(cursor, course_request):
     offering = repository.get_offering(cursor, course_request["offering_id"])
     if offering is None:
         raise _integrity_error("Parent offering is missing", course_request["id"])
-    _check_offering_eligibility(offering)
+    return offering
 
 
 def _get_selected_class_context(cursor, student_id, request_id):
@@ -271,29 +282,19 @@ def _get_selected_class_context(cursor, student_id, request_id):
 
 
 @_retry_deadlocks
-def list_class_requests(student_id, filters):
-    with _student_cursor(student_id) as cursor:
-        result = repository.list_requests(cursor, student_id, filters, classes=True)
-        for row in result["items"]:
-            _validate_progress(row)
-            row["id"] = row["class_request_id"]
-            row["status"] = row["class_request_status"]
-        return result
-
-
-@_retry_deadlocks
 def create_class_request(student_id, course_request_id, class_id):
-    with _student_cursor(student_id) as cursor:
+    with _student_write(student_id) as cursor:
         course_request = _owned_course_request(cursor, student_id, course_request_id)
-        _require_locked_course(course_request)
-        request = _existing_class_request(cursor, course_request)
+        if course_request["status"] != "Locked":
+            raise RegistrationError("COURSE_REQUEST_NOT_LOCKED", "Lock the course request first.", 409)
+        request = _class_request(cursor, course_request)
         if request is not None:
             _check_class_offering(repository.get_class(cursor, request["class_id"]), course_request, existing=True)
         _existing_enrollment(cursor, course_request_id, request)
         if request is not None:
             raise RegistrationError("CLASS_ALREADY_SELECTED", "Course request already has a class selection.", 409)
 
-        _check_parent_offering(cursor, course_request)
+        _check_offering_eligibility(_parent_offering(cursor, course_request))
         class_row = repository.get_class(cursor, class_id)
         _check_class_offering(class_row, course_request)
         _check_class_availability(cursor, class_row)
@@ -303,9 +304,9 @@ def create_class_request(student_id, course_request_id, class_id):
 
 @_retry_deadlocks
 def replace_class_request(student_id, request_id, class_id):
-    with _student_cursor(student_id) as cursor:
+    with _student_write(student_id) as cursor:
         course_request, request = _get_selected_class_context(cursor, student_id, request_id)
-        _check_parent_offering(cursor, course_request)
+        _check_offering_eligibility(_parent_offering(cursor, course_request))
         # Replacement can touch two class rows. Acquire them in ID order.
         classes = {
             target: repository.get_class(cursor, target)
@@ -323,7 +324,7 @@ def replace_class_request(student_id, request_id, class_id):
 
 @_retry_deadlocks
 def delete_class_request(student_id, request_id):
-    with _student_cursor(student_id) as cursor:
+    with _student_write(student_id) as cursor:
         course_request, request = _get_selected_class_context(cursor, student_id, request_id)
         class_row = repository.get_class(cursor, request["class_id"])
         _check_class_offering(class_row, course_request, existing=True)
@@ -334,14 +335,12 @@ def delete_class_request(student_id, request_id):
 
 @_retry_deadlocks
 def lock_class_request(student_id, request_id):
-    with _student_cursor(student_id) as cursor:
+    with _student_write(student_id) as cursor:
         course_request, request = _owned_class_context(cursor, student_id, request_id)
         if course_request["status"] != "Locked":
             raise _integrity_error("Class request belongs to an unlocked course request", course_request["id"])
 
-        offering = repository.get_offering(cursor, course_request["offering_id"])
-        if offering is None:
-            raise _integrity_error("Parent offering is missing", course_request["id"])
+        offering = _parent_offering(cursor, course_request)
         class_row = repository.get_class(cursor, request["class_id"])
         _check_class_offering(class_row, course_request, existing=True)
         enrollment = _existing_enrollment(cursor, course_request["id"], request)

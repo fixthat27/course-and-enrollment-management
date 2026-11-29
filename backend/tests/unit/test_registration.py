@@ -21,13 +21,22 @@ COURSE = {
 }
 CLASS = {
     "id": 601, "course_request_id": 501, "student_id": 101, "class_id": 301,
-    "status": "Selected", "selected_at": UTC_TIME, "locked_at": None,
+    "status": "Selected", "selected_at": UTC_TIME, "locked_at": None, "has_sibling": False,
 }
 OFFERING = {"id": 21, "term_id": 3, "course_status": "Active", "offering_status": "Open"}
 CLASS_ROW = {"id": 301, "offering_id": 21, "status": "Open", "capacity": 6}
 ENROLLMENT = {
     "id": 701, "course_request_id": 501, "class_request_id": 601, "status": "Verified",
     "progress_score": None, "final_score": None, "letter_grade": None,
+}
+COURSE_PROGRESS = {
+    "course_request_id": 501, "student_id": 101, "offering_id": 21,
+    "course_code": "DB01", "title": "Database Systems", "course_request_status": "Locked",
+    "course_selected_at": UTC_TIME.replace(hour=1), "course_locked_at": UTC_TIME,
+    "class_request_id": 601, "class_student_id": 101, "class_id": 301,
+    "class_offering_id": 21, "class_code": "DB01-01", "class_request_status": "Locked",
+    "enrollment_id": 701, "enrollment_status": "Verified",
+    "class_request_count": 1, "conflicting_enrollment": False,
 }
 
 
@@ -39,7 +48,14 @@ def db(monkeypatch):
 
 
 @pytest.fixture
-def repo(db, monkeypatch):
+def read_db(monkeypatch):
+    connection = MagicMock()
+    monkeypatch.setattr(service, "get_connection", lambda: connection)
+    return connection
+
+
+@pytest.fixture
+def repo(db, read_db, monkeypatch):
     mocked = create_autospec(repository)
     monkeypatch.setattr(service, "repository", mocked)
     mocked.get_account.return_value = STUDENT
@@ -49,9 +65,8 @@ def repo(db, monkeypatch):
     mocked.get_offering.return_value = OFFERING
     mocked.get_owned_course_request.return_value = COURSE
     mocked.insert_course_request.return_value = COURSE
-    mocked.get_class_request_parent_id.return_value = 501
+    mocked.get_course_request_for_class.return_value = COURSE
     mocked.get_class_request.return_value = CLASS
-    mocked.get_class_requests_for_course.return_value = [CLASS]
     mocked.get_class.return_value = CLASS_ROW
     mocked.get_enrollments_for_requests.return_value = []
     mocked.count_class_enrollments.return_value = (3, 0)
@@ -75,7 +90,9 @@ def error(response, status, code):
 
 
 def use_locked_course(repo):
-    repo.get_owned_course_request.return_value = {**COURSE, "status": "Locked", "locked_at": UTC_TIME}
+    locked = {**COURSE, "status": "Locked", "locked_at": UTC_TIME}
+    repo.get_owned_course_request.return_value = locked
+    repo.get_course_request_for_class.return_value = locked
 
 
 def test_select_course(client, repo, db):
@@ -150,44 +167,61 @@ def test_authentication_is_required(client, credentials):
 
 def test_ownership_checks_return_404(client, repo, db):
     repo.get_owned_course_request.return_value = None
-    repo.get_class_request_parent_id.return_value = None
+    repo.get_course_request_for_class.return_value = None
     error(client.delete(f"{COURSES}/999"), 404, "RESOURCE_NOT_FOUND")
     error(client.post(CLASSES, json={"course_request_id": 999, "class_id": 301}), 404, "RESOURCE_NOT_FOUND")
     error(client.patch(f"{CLASSES}/999", json={"class_id": 301}), 404, "RESOURCE_NOT_FOUND")
     error(client.post(f"{CLASSES}/999/lock"), 404, "RESOURCE_NOT_FOUND")
     repo.get_owned_course_request.assert_called_with(db.cursor.return_value, 101, 999)
-    repo.get_class_request_parent_id.assert_called_with(db.cursor.return_value, 101, 999)
+    repo.get_course_request_for_class.assert_called_with(db.cursor.return_value, 101, 999)
 
 
-def test_course_progress_and_empty_page(client, repo, db):
-    row = {
-        "course_request_id": 501, "student_id": 101, "offering_id": 21,
-        "course_code": "DB01", "title": "Database Systems", "course_request_status": "Locked",
-        "course_locked_at": UTC_TIME, "class_request_id": 601, "class_student_id": 101,
-        "class_offering_id": 21, "class_code": "DB01-01", "class_request_status": "Locked",
-        "enrollment_id": 701, "enrollment_status": "Verified", "enrolled_course_request_id": 501,
-        "enrolled_class_request_id": 601, "class_request_count": 1, "enrollment_count": 1,
-    }
-    repo.list_requests.return_value = {"items": [row], "total": 1, "limit": 5, "offset": 0}
+def test_course_progress_and_empty_page(client, repo, read_db):
+    repo.list_requests.return_value = {"items": [COURSE_PROGRESS], "total": 1, "limit": 5, "offset": 0}
     response = client.get(COURSES, params={"term_id": 3, "limit": 5})
     assert response.status_code == 200
     assert response.json() == {"items": [{
-        "course_request_id": 501, "course_code": "DB01", "title": "Database Systems",
+        "course_request_id": 501, "offering_id": 21, "course_code": "DB01", "title": "Database Systems",
+        "status": "Locked", "selected_at": "2026-09-01T01:00:00Z", "locked_at": "2026-09-01T02:00:00Z",
         "course_request_status": "Locked", "course_locked_at": "2026-09-01T02:00:00Z",
-        "class_request_id": 601, "class_code": "DB01-01",
+        "class_request_id": 601, "class_id": 301, "class_code": "DB01-01",
         "class_request_status": "Locked", "enrollment_id": 701, "enrollment_status": "Verified",
     }], "total": 1, "limit": 5, "offset": 0}
-    repo.list_requests.assert_called_once_with(db.cursor.return_value, 101, RegistrationFilterQuery(term_id=3, limit=5))
+    repo.list_requests.assert_called_once_with(
+        read_db.cursor.return_value, 101, RegistrationFilterQuery(term_id=3, limit=5), classes=False,
+    )
 
     repo.list_requests.return_value = {"items": [], "total": 1, "limit": 5, "offset": 5}
-    assert client.get(COURSES, params={"term_id": 3, "limit": 5, "offset": 5}).json() == repo.list_requests.return_value
+    response = client.get(COURSES, params={"term_id": 3, "limit": 5, "offset": 5})
+    assert response.json() == repo.list_requests.return_value
 
 
-def test_list_class_requests_preserves_nullable_selected_at(client, repo, db):
+def test_course_progress_keeps_null_timestamps_and_missing_class(client, repo):
+    repo.list_requests.return_value = {
+        "items": [{
+            **COURSE_PROGRESS, "course_request_status": "Selected",
+            "course_selected_at": None, "course_locked_at": None, "class_request_count": 0,
+            "class_request_id": None, "class_id": None, "class_code": None,
+            "class_request_status": None, "enrollment_id": None, "enrollment_status": None,
+        }],
+        "total": 1, "limit": 20, "offset": 0,
+    }
+    response = client.get(COURSES)
+    assert response.status_code == 200
+    assert response.json()["items"][0] == {
+        "course_request_id": 501, "offering_id": 21, "course_code": "DB01", "title": "Database Systems",
+        "status": "Selected", "selected_at": None, "locked_at": None,
+        "course_request_status": "Selected", "course_locked_at": None,
+        "class_request_id": None, "class_request_status": None, "class_id": None, "class_code": None,
+        "enrollment_id": None, "enrollment_status": None,
+    }
+
+
+def test_list_class_requests_preserves_nullable_selected_at(client, repo, read_db):
     repo.list_requests.return_value = {
         "items": [{
             **CLASS, "term_id": 3, "class_code": "DB01-01", "class_request_count": 1,
-            "enrollment_count": None, "enrollment_id": None, "course_request_status": "Locked",
+            "conflicting_enrollment": False, "enrollment_id": None, "course_request_status": "Locked",
             "offering_id": 21, "class_offering_id": 21, "class_student_id": 101,
             "class_request_id": 601, "class_request_status": "Selected", "selected_at": None,
         }],
@@ -200,8 +234,39 @@ def test_list_class_requests_preserves_nullable_selected_at(client, repo, db):
         "class_code": "DB01-01", "term_id": 3, "selected_at": None, "locked_at": None,
     }]
     repo.list_requests.assert_called_once_with(
-        db.cursor.return_value, 101, RegistrationFilterQuery(term_id=3), classes=True,
+        read_db.cursor.return_value, 101, RegistrationFilterQuery(term_id=3), classes=True,
     )
+
+
+@pytest.mark.parametrize("path", [COURSES, CLASSES])
+def test_list_uses_shared_student_lock_and_never_commits(client, repo, read_db, db, path):
+    repo.list_requests.return_value = {"items": [], "total": 0, "limit": 20, "offset": 0}
+    assert client.get(path).status_code == 200
+    repo.get_student_profile.assert_called_once_with(read_db.cursor.return_value, 101, write=False)
+    db.cursor.assert_not_called()
+    read_db.commit.assert_not_called()
+    read_db.close.assert_called_once()
+
+
+def test_student_lock_modes():
+    cursor = MagicMock()
+    repository.get_student_profile(cursor, 101)
+    repository.get_student_profile(cursor, 101, write=True)
+    read_sql, write_sql = [call.args[0] for call in cursor.execute.call_args_list]
+    assert "WITH (HOLDLOCK)" in read_sql
+    assert "WITH (XLOCK, HOLDLOCK)" in write_sql
+
+
+@pytest.mark.parametrize("change", [
+    {"class_request_count": 2}, {"conflicting_enrollment": True},
+    {"class_student_id": 102}, {"class_offering_id": 22},
+    {"class_request_status": "Selected"}, {"enrollment_id": None},
+])
+def test_course_progress_reports_inconsistent_relationships(client, repo, change):
+    repo.list_requests.return_value = {
+        "items": [{**COURSE_PROGRESS, **change}], "total": 1, "limit": 20, "offset": 0,
+    }
+    error(client.get(COURSES), 500, "DATA_INTEGRITY_ERROR")
 
 
 def test_pagination_sql_filters_before_applying_page():
@@ -218,6 +283,10 @@ def test_pagination_sql_filters_before_applying_page():
     assert count_params == [101, 3]
     assert params == [101, 3, 20, 5]
     assert "ORDER BY cr.id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY" in page
+    assert "cr.selected_at AS course_selected_at" in page
+    assert "p.course_selected_at" in page
+    assert "e.course_request_id = p.course_request_id AND e.class_request_id = xr.id" in page
+    assert "other.course_request_id = p.course_request_id OR other.class_request_id = xr.id" in page
 
 
 def test_term_lock_is_scoped_and_idempotent(client, repo, db):
@@ -283,7 +352,7 @@ def test_select_class_requires_locked_course(client, repo):
 
 def test_select_class_rejects_other_offering(client, repo):
     use_locked_course(repo)
-    repo.get_class_requests_for_course.return_value = []
+    repo.get_class_request.return_value = None
     repo.get_class.return_value = {**CLASS_ROW, "offering_id": 12}
     error(client.post(CLASSES, json={"course_request_id": 501, "class_id": 301}), 409, "CLASS_OFFERING_MISMATCH")
     repo.insert_class_request.assert_not_called()
@@ -297,7 +366,7 @@ def test_only_one_class_request_per_course_request(client, repo):
 
 def test_select_class_creates_no_enrollment(client, repo, db):
     use_locked_course(repo)
-    repo.get_class_requests_for_course.return_value = []
+    repo.get_class_request.return_value = None
     # Both policies agree when there is still a seat with Dropped included.
     repo.count_class_enrollments.return_value = (3, 1)
     response = client.post(CLASSES, json={"course_request_id": 501, "class_id": 301})
@@ -325,7 +394,6 @@ def test_locked_class_cannot_be_replaced_or_removed(client, repo):
     use_locked_course(repo)
     locked = {**CLASS, "status": "Locked", "locked_at": UTC_TIME}
     repo.get_class_request.return_value = locked
-    repo.get_class_requests_for_course.return_value = [locked]
     error(client.patch(f"{CLASSES}/601", json={"class_id": 302}), 409, "REQUEST_LOCKED")
     error(client.delete(f"{CLASSES}/601"), 409, "REQUEST_LOCKED")
     repo.replace_class_request.assert_not_called()
@@ -365,7 +433,6 @@ def test_class_lock_and_retry_share_one_transaction_each(client, repo, db):
     db.commit.assert_called_once()
 
     db.reset_mock()
-    repo.get_class_requests_for_course.return_value = [repo.lock_class_request.return_value]
     repo.get_class_request.return_value = repo.lock_class_request.return_value
     repo.get_enrollments_for_requests.return_value = [ENROLLMENT]
     repo.get_class.return_value = {**CLASS_ROW, "status": "Closed"}
@@ -410,20 +477,19 @@ def test_deadlock_retries_the_whole_class_lock(client, repo, db):
 def test_inconsistent_existing_enrollments_are_not_repaired(client, repo, request_status, enrollments):
     use_locked_course(repo)
     request = {**CLASS, "status": request_status, "locked_at": UTC_TIME if request_status == "Locked" else None}
-    repo.get_class_requests_for_course.return_value = [request]
     repo.get_class_request.return_value = request
     repo.get_enrollments_for_requests.return_value = enrollments
     error(client.post(f"{CLASSES}/601/lock"), 500, "DATA_INTEGRITY_ERROR")
     repo.insert_enrollment.assert_not_called()
 
 
-@pytest.mark.parametrize("related_requests", [
-    [CLASS, {**CLASS, "id": 602}],
-    [{**CLASS, "student_id": 102}],
+@pytest.mark.parametrize("request_changes", [
+    {"has_sibling": True},
+    {"student_id": 102},
 ])
-def test_bad_class_relationship_is_rejected(client, repo, related_requests):
+def test_bad_class_relationship_is_rejected(client, repo, request_changes):
     use_locked_course(repo)
-    repo.get_class_requests_for_course.return_value = related_requests
+    repo.get_class_request.return_value = {**CLASS, **request_changes}
     error(client.post(f"{CLASSES}/601/lock"), 500, "DATA_INTEGRITY_ERROR")
     repo.insert_enrollment.assert_not_called()
 

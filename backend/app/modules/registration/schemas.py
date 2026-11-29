@@ -63,11 +63,16 @@ class CourseRequestResponse(RequestResponse):
 
 class CourseRequestListItem(BaseModel):
     course_request_id: int
+    offering_id: int
     course_code: str
     title: str
+    status: RequestStatus
+    selected_at: UtcDateTime | None
+    locked_at: UtcDateTime | None
     course_request_status: RequestStatus
     course_locked_at: UtcDateTime | None
     class_request_id: int | None
+    class_id: int | None
     class_code: str | None
     class_request_status: RequestStatus | None
     enrollment_id: int | None
