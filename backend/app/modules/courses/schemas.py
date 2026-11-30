@@ -1,35 +1,60 @@
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+"""Request and response models for the existing /courses endpoints."""
 
-# --- Course Schemas ---
+from typing import Annotated, ClassVar, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+CourseCode = Annotated[str, Field(min_length=1, max_length=10)]
+Title = Annotated[str, Field(min_length=1, max_length=255)]
+Description = Annotated[str, Field(max_length=500)]
+Credits = Annotated[int, Field(ge=0, le=5)]
+CourseStatus = Literal["Active", "Inactive"]
+OfferingStatus = Literal["Open", "Closed"]
+AcademicYear = Annotated[int, Field(ge=1930, le=2100)]
+Semester = Annotated[int, Field(ge=1, le=3)]
+Weekday = Literal["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+ClockTime = Annotated[str, Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
+Room = Annotated[str, Field(min_length=1, max_length=50)]
+Capacity = Annotated[int, Field(ge=1, le=800)]
+
+
+class _PatchModel(BaseModel):
+    """Allow omission of fields while rejecting null for non-nullable columns."""
+
+    nullable_fields: ClassVar[frozenset[str]] = frozenset()
+
+    @model_validator(mode="after")
+    def check_explicit_nulls(self):
+        """Reject explicit nulls except on fields the database permits clearing."""
+        for field in self.model_fields_set - self.nullable_fields:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
+
 class CourseBase(BaseModel):
-    course_code: str = Field(min_length=1, max_length=10)
-    title: str = Field(min_length=1, max_length=255)
-    description: str | None = Field(default=None, max_length=500)
-    credits: int = Field(ge=0, le=5)
-    department_id: int = Field(default=1)
-    status: Literal["Active", "Inactive"] = "Active"
+    course_code: CourseCode
+    title: Title
+    description: Description | None = None
+    credits: Credits
+    department_id: int = 1
+    status: CourseStatus = "Active"
 
 
 class CourseCreate(CourseBase):
-    pass
+    """Fields accepted when creating a catalog entry."""
 
 
-# Backward compatibility alias
-CreateCourseRequest = CourseCreate
+class CourseUpdate(_PatchModel):
+    nullable_fields = frozenset({"description"})
 
-
-class CourseUpdate(BaseModel):
-    course_code: str | None = Field(default=None, min_length=1, max_length=10)
-    title: str | None = Field(default=None, min_length=1, max_length=255)
-    description: str | None = Field(default=None, max_length=500)
-    credits: int | None = Field(default=None, ge=0, le=5)
+    course_code: CourseCode | None = None
+    title: Title | None = None
+    description: Description | None = None
+    credits: Credits | None = None
     department_id: int | None = None
-    status: Literal["Active", "Inactive"] | None = None
-
-
-# Backward compatibility alias
-UpdateCourseRequest = CourseUpdate
+    status: CourseStatus | None = None
 
 
 class CourseResponse(BaseModel):
@@ -44,31 +69,37 @@ class CourseResponse(BaseModel):
     status: str
 
 
-# Backward compatibility alias
+# Retain the names used by earlier callers.
+CreateCourseRequest = CourseCreate
+UpdateCourseRequest = CourseUpdate
 CourseInformationResponse = CourseResponse
 
-# --- Term Schemas ---
+
 class TermBase(BaseModel):
-    academic_year: int = Field(ge=1930, le=2100)
-    semester: int = Field(ge=1, le=3)
-    
-class TermUpdate(TermBase):
-    academic_year: int | None = Field(default=None, ge=1930, le=2100)
-    semester: int | None = Field(default=None, ge=1, le=3)
-    
-# --- Course Offering Schemas ---
+    academic_year: AcademicYear
+    semester: Semester
+
+
+class TermUpdate(_PatchModel):
+    academic_year: AcademicYear | None = None
+    semester: Semester | None = None
+
+
 class CourseOfferingBase(BaseModel):
     course_id: int
     term_id: int
-    status: Literal["Open", "Closed"] = "Open"
-    
-class CourseOfferingCreate(CourseOfferingBase):
-    pass
+    status: OfferingStatus = "Open"
 
-class CourseOfferingUpdate(BaseModel):
+
+class CourseOfferingCreate(CourseOfferingBase):
+    """Course and term pair to open for registration."""
+
+
+class CourseOfferingUpdate(_PatchModel):
     course_id: int | None = None
     term_id: int | None = None
-    status: Literal["Open", "Closed"] | None = None
+    status: OfferingStatus | None = None
+
 
 class CourseOfferingResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -77,33 +108,43 @@ class CourseOfferingResponse(BaseModel):
     course_id: int
     term_id: int
     status: str
-    
-# --- Course Class Schemas ---
+
+
 class CourseClassBase(BaseModel):
     course_offering_id: int
-    class_code: str = Field(min_length=1, max_length=10)
-    lecturer: str = Field(min_length=1, max_length=255)
-    room: str = Field(min_length=1, max_length=50)
-    day_of_week: Literal["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-    start_time: str = Field(regex=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
-    end_time: str = Field(regex=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
-    capacity: int = Field(ge=0)
-    status: Literal["Active", "Inactive"] = "Active"
-    
-class CourseClassCreate(CourseClassBase):
-    pass
+    class_code: CourseCode
+    lecturer: Title
+    room: Room
+    day_of_week: Weekday
+    start_time: ClockTime
+    end_time: ClockTime
+    capacity: Capacity
+    status: CourseStatus = "Active"
 
-class CourseClassUpdate(BaseModel):
+    @model_validator(mode="after")
+    def check_schedule(self):
+        """The API accepts normalized HH:mm strings, so lexical order is time order."""
+        if self.start_time >= self.end_time:
+            raise ValueError("end_time must be later than start_time")
+        return self
+
+
+class CourseClassCreate(CourseClassBase):
+    """Fields accepted for one scheduled class."""
+
+
+class CourseClassUpdate(_PatchModel):
     course_offering_id: int | None = None
-    class_code: str | None = Field(default=None, min_length=1, max_length=10)
-    lecturer: str | None = Field(default=None, min_length=1, max_length=255)
-    room: str | None = Field(default=None, min_length=1, max_length=50)
-    day_of_week: Literal["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] | None = None
-    start_time: str | None = Field(default=None, regex=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
-    end_time: str | None = Field(default=None, regex=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
-    capacity: int | None = Field(default=None, ge=0)
-    status: Literal["Active", "Inactive"] | None = None
-    
+    class_code: CourseCode | None = None
+    lecturer: Title | None = None
+    room: Room | None = None
+    day_of_week: Weekday | None = None
+    start_time: ClockTime | None = None
+    end_time: ClockTime | None = None
+    capacity: Capacity | None = None
+    status: CourseStatus | None = None
+
+
 class CourseClassResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -117,15 +158,34 @@ class CourseClassResponse(BaseModel):
     end_time: str
     capacity: int
     status: str
-    
-# --- Lecturer-Course Participation Schemas ---
+
+
 class LecturerCourseParticipationsBase(BaseModel):
-    lecturer: str = Field(min_length=1, max_length=255)
-    course_id: list[str] = Field(min_length=1)
-    course_name: list[str] = Field(min_length=1)
-    
+    lecturer: Title
+    course_id: list[str] = Field(min_length=1, description="Catalog IDs in request order")
+    course_name: list[str] = Field(min_length=1, description="Catalog titles in the same order as course_id")
+
+    @model_validator(mode="after")
+    def check_course_pairs(self):
+        """Require a distinct positive SQL integer ID for each submitted title."""
+        if len(self.course_id) != len(self.course_name):
+            raise ValueError("Provide one course name per course ID")
+        seen = set()
+        for raw_id in self.course_id:
+            if not raw_id.isascii() or not raw_id.isdecimal() or len(raw_id) > 10:
+                raise ValueError("Course IDs must be positive SQL Server integers")
+            course_id = int(raw_id)
+            if not 1 <= course_id <= 2_147_483_647:
+                raise ValueError("Course IDs must be positive SQL Server integers")
+            if course_id in seen:
+                raise ValueError("Course IDs must be unique within a participation request")
+            seen.add(course_id)
+        return self
+
+
 class LecturerCourseParticipationCreate(LecturerCourseParticipationsBase):
-    pass
+    """Lecturer and course references in the existing participation payload."""
+
 
 class LecturerCourseParticipationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
