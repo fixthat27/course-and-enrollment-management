@@ -1,30 +1,41 @@
-from contextlib import closing
+"""SQL Server queries for courses catalog."""
 
-from app.database.rows import fetch_all_dicts, fetch_one_dict
-from app.database.transaction import transaction
-
-from ..shared import repository as shared_repository
-from ..shared.repository import delete_row, fetch_all, fetch_one, lecturer_by_name, update_row
+from app.shared.database.rows import fetch_one_dict
+from app.shared.database.transaction import transaction
+from app.shared.repository import delete_row, fetch_all, fetch_one, update_row
 
 
 _COURSE_FIELDS = ("course_code", "title", "description", "credits", "department_name", "status")
 _COURSE_SELECT = """
-    SELECT 
-        c.id, 
-        c.course_code, 
+    SELECT
+        c.id,
+        c.course_code,
         c.title,
-        d.name AS department_name, 
-        c.description, 
-        c.credits, 
-        c.status 
+        d.name AS department_name,
+        c.description,
+        c.credits,
+        c.status
     FROM dbo.Courses AS c
         JOIN dbo.Departments AS d ON c.department_id = d.id
     """
 
 def get_all_courses(
-    course_code: str | None = None, course_title: str | None = None, department_name: str | None = None, lecturer_name: str | None = None,
+    course_code: str | None = None,
+    course_title: str | None = None,
+    department_name: str | None = None,
+    lecturer_name: str | None = None,
 ) -> list[dict]:
-    """Search catalog entries by course code, title, department, and lecturer participation."""
+    """Search code, title and department with LIKE and apply the optional participation predicate.
+
+    Args:
+        course_code: Optional course code LIKE pattern fragment.
+        course_title: Optional title LIKE pattern fragment.
+        department_name: Optional department name LIKE pattern fragment.
+        lecturer_name: Optional value bound to the existing lecturer_id predicate.
+
+    Returns:
+        Matching catalog rows ordered by course ID.
+    """
     conditions = []
     params = []
     if course_code is not None:
@@ -39,9 +50,9 @@ def get_all_courses(
     if lecturer_name is not None:
         conditions.append("""
             EXISTS (
-                SELECT 1 
+                SELECT 1
                     FROM dbo.LecturersCourseParticipations AS p
-                    WHERE p.course_id = c.id 
+                    WHERE p.course_id = c.id
                         AND p.lecturer_id = ?
             )"""
         )
@@ -52,19 +63,37 @@ def get_all_courses(
 # Only able to view when the role is Manager
 # TODO: CHECK administrator role for this function and implement on service
 def get_courses_by_status(status: str) -> list[dict]:
-    """List catalog records with the given status."""
+    """Filter catalog rows by case-insensitive course status.
+
+    Args:
+        status: Course status compared without case sensitivity.
+
+    Returns:
+        Matching catalog rows ordered by course ID.
+    """
     return fetch_all(_COURSE_SELECT + " WHERE UPPER(c.status) = UPPER(?) ORDER BY c.id", status)
 
 
-# ============================================
-# CRUD operations for a course catalog entry
-# ============================================
 def get_course_by_id(course_id: int) -> dict | None:
-    """Find a catalog record by its primary key."""
+    """Join a catalog entry to its department by course ID.
+
+    Args:
+        course_id: Course primary key.
+
+    Returns:
+        A catalog dictionary with department name, or None.
+    """
     return fetch_one(_COURSE_SELECT + " WHERE c.id = ?", course_id)
 
 def create_course(course_data: dict) -> dict:
-    """Insert a catalog entry and return the exact row written."""
+    """Insert a catalog entry with its department reference.
+
+    Args:
+        course_data: Course code, title, description, credits, department reference and status.
+
+    Returns:
+        Inserted columns including the course ID and department ID.
+    """
     with transaction() as connection:
         cursor = connection.cursor()
         cursor.execute("""
@@ -78,12 +107,26 @@ def create_course(course_data: dict) -> dict:
 
 
 def update_course(course_id: int, changes: dict) -> dict | None:
-    """Patch catalog fields, including an explicitly cleared description."""
+    """Patch supplied catalog fields by primary key.
+
+    Args:
+        course_id: Course primary key.
+        changes: Only the PATCH fields supplied by the caller.
+
+    Returns:
+        Updated columns from OUTPUT, or None.
+    """
     with transaction() as connection:
         return update_row(connection.cursor(), "Courses", _COURSE_FIELDS, course_id, changes)
 
 
 def delete_course(course_id: int) -> bool:
-    """Delete a catalog entry if it has no dependent records."""
-    return delete_row("Courses", course_id)
+    """Delete the catalog row identified by its primary key.
 
+    Args:
+        course_id: Course primary key.
+
+    Returns:
+        True when the course was deleted.
+    """
+    return delete_row("Courses", course_id)

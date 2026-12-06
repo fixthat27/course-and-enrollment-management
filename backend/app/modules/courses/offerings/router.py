@@ -1,8 +1,8 @@
 from fastapi import APIRouter, status
 
-from ..shared.http import command_errors, require_found
 from . import service
 from .schemas import CourseOfferingCreate, CourseOfferingResponse, CourseOfferingUpdate
+from app.shared.http import command_errors, require_found
 
 
 router = APIRouter(prefix="/courses/offerings", tags=["Course Offerings"])

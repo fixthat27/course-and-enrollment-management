@@ -1,9 +1,18 @@
-"""Parameterized SQL Server queries. The caller owns the transaction and cursor."""
+"""SQL Server queries for registration."""
 
-from app.database.rows import fetch_all_dicts, fetch_one_dict
+from app.shared.database.rows import fetch_all_dicts, fetch_one_dict
 
 
 def get_account(cursor, user_id):
+    """Read role and status while holding the account row through registration.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        user_id: User primary key.
+
+    Returns:
+        The account row, or None.
+    """
     cursor.execute("""
         SELECT id, role, status
         FROM dbo.Users WITH (HOLDLOCK)
@@ -13,6 +22,16 @@ def get_account(cursor, user_id):
 
 
 def get_student_profile(cursor, student_id, *, write=False):
+    """Read student code and detect competing role profiles under a shared or exclusive lock.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        student_id: Student primary key.
+        write: Use XLOCK for a writer and HOLDLOCK for a reader.
+
+    Returns:
+        The profile and conflicting_profile flag, or None.
+    """
     # Keep the page stable for readers and serialize writes for the same student.
     lock = "XLOCK, HOLDLOCK" if write else "HOLDLOCK"
     cursor.execute(f"""
@@ -27,6 +46,15 @@ def get_student_profile(cursor, student_id, *, write=False):
 
 
 def get_offering(cursor, offering_id):
+    """Join the requested offering to its course and hold both status reads.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        offering_id: Offering primary key.
+
+    Returns:
+        The offering ID, term and both statuses, or None.
+    """
     cursor.execute("""
         SELECT o.id, o.term_id, o.status AS offering_status, c.status AS course_status
         FROM dbo.CourseOfferings o WITH (HOLDLOCK)
@@ -36,25 +64,17 @@ def get_offering(cursor, offering_id):
     return fetch_one_dict(cursor)
 
 
-def course_request_exists(cursor, student_id, offering_id):
-    cursor.execute("""
-        SELECT id FROM dbo.StudentCourseRequests
-        WHERE student_id = ? AND offering_id = ?
-    """, student_id, offering_id)
-    return cursor.fetchone() is not None
-
-
-def insert_course_request(cursor, student_id, offering_id):
-    cursor.execute("""
-        INSERT INTO dbo.StudentCourseRequests (student_id, offering_id, status, selected_at)
-        OUTPUT INSERTED.id, INSERTED.student_id, INSERTED.offering_id, INSERTED.status,
-               INSERTED.selected_at, INSERTED.locked_at
-        VALUES (?, ?, 'Selected', SYSUTCDATETIME())
-    """, student_id, offering_id)
-    return fetch_one_dict(cursor)
-
-
 def get_owned_course_request(cursor, student_id, request_id):
+    """Lock a course request only if it belongs to the given student.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        student_id: Student primary key.
+        request_id: Primary key of the request being read or changed.
+
+    Returns:
+        The request including selection and lock times, or None.
+    """
     cursor.execute("""
         SELECT id, student_id, offering_id, status, selected_at, locked_at
         FROM dbo.StudentCourseRequests WITH (UPDLOCK, HOLDLOCK)
@@ -63,62 +83,17 @@ def get_owned_course_request(cursor, student_id, request_id):
     return fetch_one_dict(cursor)
 
 
-def course_request_has_dependents(cursor, request_id):
-    cursor.execute("""
-        SELECT CASE WHEN EXISTS (
-            SELECT 1 FROM dbo.StudentClassRequests WHERE course_request_id = ?
-        ) OR EXISTS (
-            SELECT 1 FROM dbo.StudentEnrollments WHERE course_request_id = ?
-        ) THEN 1 ELSE 0 END
-    """, request_id, request_id)
-    return bool(cursor.fetchone()[0])
-
-
-def delete_course_request(cursor, request_id):
-    cursor.execute("""
-        DELETE FROM dbo.StudentCourseRequests
-        WHERE id = ? AND status = 'Selected'
-    """, request_id)
-    return cursor.rowcount == 1
-
-
-def term_exists(cursor, term_id):
-    cursor.execute("SELECT id FROM dbo.Terms WITH (HOLDLOCK) WHERE id = ?", term_id)
-    return cursor.fetchone() is not None
-
-
-_TERM_SELECTION = """
-    WHERE cr.student_id = ? AND o.term_id = ? AND cr.status = 'Selected'
-"""
-
-
-def get_selected_course_requests(cursor, student_id, term_id):
-    cursor.execute("""
-        SELECT cr.id, cr.selected_at, cr.locked_at, o.status AS offering_status,
-               c.status AS course_status,
-               CASE WHEN EXISTS (
-                   SELECT 1 FROM dbo.StudentClassRequests xr WHERE xr.course_request_id = cr.id
-               ) OR EXISTS (
-                   SELECT 1 FROM dbo.StudentEnrollments e WHERE e.course_request_id = cr.id
-               ) THEN 1 ELSE 0 END AS has_dependents
-        FROM dbo.StudentCourseRequests cr WITH (UPDLOCK, HOLDLOCK)
-        JOIN dbo.CourseOfferings o WITH (HOLDLOCK) ON o.id = cr.offering_id
-        JOIN dbo.Courses c WITH (HOLDLOCK) ON c.id = o.course_id
-    """ + _TERM_SELECTION + " ORDER BY cr.id", student_id, term_id)
-    return fetch_all_dicts(cursor)
-
-
-def lock_selected_course_requests(cursor, student_id, term_id):
-    cursor.execute("""
-        UPDATE cr SET status = 'Locked', locked_at = SYSUTCDATETIME()
-        OUTPUT INSERTED.id
-        FROM dbo.StudentCourseRequests cr
-        JOIN dbo.CourseOfferings o ON o.id = cr.offering_id
-    """ + _TERM_SELECTION, student_id, term_id)
-    return sorted(row[0] for row in cursor.fetchall())
-
-
 def get_course_request_for_class(cursor, student_id, class_request_id):
+    """Lock the parent course request of a class selection owned by the student.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        student_id: Student primary key.
+        class_request_id: Class request primary key.
+
+    Returns:
+        The parent ID, student, offering and status, or None.
+    """
     cursor.execute("""
         SELECT cr.id, cr.student_id, cr.offering_id, cr.status
         FROM dbo.StudentCourseRequests cr WITH (UPDLOCK, HOLDLOCK)
@@ -129,6 +104,16 @@ def get_course_request_for_class(cursor, student_id, class_request_id):
 
 
 def get_class_request(cursor, course_request_id, class_request_id=None):
+    """Read the first child by ID and flag siblings, locking a specified child for update.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        course_request_id: Course request primary key.
+        class_request_id: Optional child ID to lock and match alongside its parent.
+
+    Returns:
+        The child with timestamps and sibling flag, or None.
+    """
     where = "xr.course_request_id = ?"
     params = [course_request_id]
     lock = ""
@@ -152,6 +137,15 @@ def get_class_request(cursor, course_request_id, class_request_id=None):
 
 
 def get_class(cursor, class_id):
+    """Lock a class row with UPDLOCK and HOLDLOCK before checking occupancy.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        class_id: Class primary key.
+
+    Returns:
+        The class ID, offering, capacity and status, or None.
+    """
     # Hold the same class row through the occupancy read and any enrollment write.
     cursor.execute("""
         SELECT id, offering_id, status, capacity
@@ -162,6 +156,16 @@ def get_class(cursor, class_id):
 
 
 def get_enrollments_for_requests(cursor, course_request_id, class_request_id):
+    """Read up to two enrollments matching either request key to detect inconsistent links.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        course_request_id: Course request primary key.
+        class_request_id: Class request primary key.
+
+    Returns:
+        Enrollment dictionaries in ascending ID order.
+    """
     # Either FK can identify a stray enrollment. Equality on both would hide it.
     cursor.execute("""
         SELECT TOP (2) id, course_request_id, class_request_id, status,
@@ -174,6 +178,15 @@ def get_enrollments_for_requests(cursor, course_request_id, class_request_id):
 
 
 def count_class_enrollments(cursor, class_id):
+    """Count Verified, Studying and Completed enrollments separately from Dropped rows.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        class_id: Class primary key.
+
+    Returns:
+        An (occupied, dropped) pair for this class.
+    """
     cursor.execute("""
         SELECT COUNT(CASE WHEN e.status IN ('Verified', 'Studying', 'Completed') THEN 1 END),
                COUNT(CASE WHEN e.status = 'Dropped' THEN 1 END)
@@ -185,60 +198,24 @@ def count_class_enrollments(cursor, class_id):
     return occupied, dropped
 
 
-_CLASS_OUTPUT = """
+CLASS_OUTPUT = """
     OUTPUT INSERTED.id, INSERTED.course_request_id, INSERTED.class_id, INSERTED.status,
            INSERTED.selected_at, INSERTED.locked_at
 """
 
 
-def insert_class_request(cursor, course_request_id, student_id, class_id):
-    cursor.execute("""
-        INSERT INTO dbo.StudentClassRequests
-            (course_request_id, student_id, class_id, status, selected_at)
-    """ + _CLASS_OUTPUT + """
-        VALUES (?, ?, ?, 'Selected', SYSUTCDATETIME())
-    """, course_request_id, student_id, class_id)
-    return fetch_one_dict(cursor)
-
-
-def replace_class_request(cursor, request_id, class_id):
-    cursor.execute("""
-        UPDATE dbo.StudentClassRequests SET class_id = ?, selected_at = SYSUTCDATETIME()
-    """ + _CLASS_OUTPUT + """
-        WHERE id = ? AND status = 'Selected'
-    """, class_id, request_id)
-    return fetch_one_dict(cursor)
-
-
-def delete_class_request(cursor, request_id):
-    cursor.execute("""
-        DELETE FROM dbo.StudentClassRequests
-        WHERE id = ? AND status = 'Selected'
-    """, request_id)
-    return cursor.rowcount == 1
-
-
-def lock_class_request(cursor, request_id):
-    cursor.execute("""
-        UPDATE dbo.StudentClassRequests SET status = 'Locked', locked_at = SYSUTCDATETIME()
-    """ + _CLASS_OUTPUT + """
-        WHERE id = ? AND status = 'Selected'
-    """, request_id)
-    return fetch_one_dict(cursor)
-
-
-def insert_enrollment(cursor, course_request_id, class_request_id):
-    cursor.execute("""
-        INSERT INTO dbo.StudentEnrollments
-            (course_request_id, class_request_id, status, progress_score, final_score, letter_grade)
-        OUTPUT INSERTED.id, INSERTED.course_request_id, INSERTED.class_request_id, INSERTED.status,
-               INSERTED.progress_score, INSERTED.final_score, INSERTED.letter_grade
-        VALUES (?, ?, 'Verified', NULL, NULL, NULL)
-    """, course_request_id, class_request_id)
-    return fetch_one_dict(cursor)
-
-
 def list_requests(cursor, student_id, filters, *, classes=False):
+    """Count matching requests, page their IDs, then join registration progress without multiplying the page.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        student_id: Student primary key.
+        filters: Validated filters and pagination parameters.
+        classes: Page class request IDs when true, course request IDs otherwise.
+
+    Returns:
+        Items ordered by request ID with total, limit and offset.
+    """
     source = """
         FROM dbo.StudentCourseRequests cr
         JOIN dbo.CourseOfferings o ON o.id = cr.offering_id

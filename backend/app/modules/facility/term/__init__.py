@@ -1,0 +1,1 @@
+"""Facility term domain."""

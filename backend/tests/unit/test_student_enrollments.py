@@ -1,19 +1,16 @@
 from unittest.mock import patch
 
-import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+import pytest
 
-from app.core.exceptions import ForbiddenError, NotFoundError
 from app.main import app
-from app.modules.identity.dependencies import get_current_user
-from app.modules.student_enrollments import service
-from app.modules.student_enrollments.schemas import (
-    MyEnrollmentFilterQuery,
-    StudentEnrollmentFilterQuery,
-)
+from app.modules.enrollment import service
+from app.modules.enrollment.exceptions import ForbiddenError, NotFoundError
+from app.modules.enrollment.schemas import MyEnrollmentFilterQuery, StudentEnrollmentFilterQuery
+from app.modules.identity.auth.dependencies import get_current_user
 
-REPO = "app.modules.student_enrollments.repository"
+REPO = "app.modules.enrollment.repository"
 
 MANAGER = {"id": 1, "role": "Manager"}
 LECTURER = {"id": 10, "role": "Lecturer"}

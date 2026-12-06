@@ -2,9 +2,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 
-from ..shared.http import command_errors, require_found
 from . import service
 from .schemas import CourseCreate, CourseResponse, CourseUpdate
+from app.shared.http import command_errors, require_found
 
 
 router = APIRouter(prefix="/courses", tags=["Courses"])

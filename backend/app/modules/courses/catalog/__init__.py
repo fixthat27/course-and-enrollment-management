@@ -1,1 +1,1 @@
-"""Course catalog feature."""
+"""Courses catalog domain."""

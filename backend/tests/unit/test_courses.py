@@ -1,17 +1,21 @@
+from importlib import import_module
 from unittest.mock import patch
 
-import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+import pytest
 
 from app.main import app
-from app.modules.courses.catalog import repository as catalog_repository
-from app.modules.courses.catalog import service as catalog_service
+from app.modules.courses.catalog import repository as catalog_repository, service as catalog_service
 from app.modules.courses.catalog.schemas import CourseCreate, CourseUpdate
-from app.modules.courses.classes import service as class_service
-from app.modules.courses.classes.schemas import CourseClassCreate, CourseClassUpdate
 from app.modules.courses.offerings import repository as offering_repository
-from app.modules.courses.participations import repository as participation_repository
+from app.modules.courses.participation import service as participation_service
+
+
+class_service = import_module("app.modules.courses.class.service")
+class_schemas = import_module("app.modules.courses.class.schemas")
+CourseClassCreate = class_schemas.CourseClassCreate
+CourseClassUpdate = class_schemas.CourseClassUpdate
 
 
 def test_create_course_duplicate_code():
@@ -113,7 +117,7 @@ def test_unknown_offering_is_distinct_from_an_empty_schedule():
     (["abc"], ["One"]), (["2147483648"], ["One"]),
 ])
 def test_participation_rejects_invalid_pairs_before_opening_transaction(ids, titles):
-    with patch.object(participation_repository, "transaction") as transaction:
+    with patch.object(participation_service, "transaction_cursor") as transaction:
         response = TestClient(app).post(
             "/api/v1/courses/lecturer-participations",
             json={"lecturer": "Lecturer", "course_id": ids, "course_name": titles},

@@ -2,7 +2,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..shared.schemas import CourseCode, CourseStatus, PatchModel, Title
+from app.shared.schemas import CourseCode, CourseStatus, PatchModel, Title
 
 
 Description = Annotated[str, Field(max_length=500)]
@@ -10,6 +10,8 @@ Credits = Annotated[int, Field(ge=0, le=5)]
 
 
 class CourseBase(BaseModel):
+    """Catalog fields supplied when creating a course."""
+
     course_code: CourseCode
     title: Title
     department_name: str
@@ -19,10 +21,12 @@ class CourseBase(BaseModel):
 
 
 class CourseCreate(CourseBase):
-    """Fields accepted when creating a catalog entry."""
+    """Request to create a course catalog entry."""
 
 
 class CourseUpdate(PatchModel):
+    """Request to update selected fields of a catalog entry."""
+
     nullable_fields = frozenset({"description"})
 
     course_code: CourseCode | None = None
@@ -34,6 +38,8 @@ class CourseUpdate(PatchModel):
 
 
 class CourseResponse(BaseModel):
+    """Catalog detail or list item including the department display name."""
+
     model_config = ConfigDict(from_attributes=True)
 
     id: int

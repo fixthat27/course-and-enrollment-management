@@ -1,1 +1,1 @@
-"""Course offerings feature."""
+"""Courses offerings domain."""

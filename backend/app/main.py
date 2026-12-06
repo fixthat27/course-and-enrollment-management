@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
+
 from app.api import api_router
-from app.database.connection import get_connection
+from app.shared.database.connection import check_connection
 
 app = FastAPI(
     title="Course Enrollment Management API",
@@ -11,14 +12,7 @@ app = FastAPI(
 @app.get("/health")
 def health_check():
     try:
-        connection = get_connection()
-
-        try:
-            cursor = connection.cursor()
-            cursor.execute("SELECT 1")
-            cursor.fetchone()
-        finally:
-            connection.close()
+        check_connection()
 
         return {
             "status": "ok",

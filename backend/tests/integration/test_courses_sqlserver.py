@@ -1,22 +1,25 @@
 """Run with COURSE_SQL_TESTS=1 against a local SQL Server with tempdb DDL access."""
 
+from importlib import import_module
 import os
-import re
 from pathlib import Path
+import re
 from unittest.mock import Mock
 
-import pytest
 from fastapi.testclient import TestClient
+import pytest
 
-from app.database import transaction as db_transaction
-from app.database.connection import get_connection
 from app.main import app
 from app.modules.courses.catalog import service as catalog_service
-from app.modules.courses.classes import service as class_service
 from app.modules.courses.offerings import service as offering_service
-from app.modules.courses.participations import service as participation_service
-from app.modules.courses.shared import repository as course_database
-from app.modules.courses.terms import service as term_service
+from app.modules.courses.participation import service as participation_service
+from app.modules.facility.term import service as term_service
+from app.shared import repository as course_database
+from app.shared.database import transaction as db_transaction
+from app.shared.database.connection import get_connection
+
+
+class_service = import_module("app.modules.courses.class.service")
 
 
 pytestmark = pytest.mark.skipif(os.getenv("COURSE_SQL_TESTS") != "1", reason="opt-in SQL Server tests")

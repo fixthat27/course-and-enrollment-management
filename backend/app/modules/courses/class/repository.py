@@ -1,0 +1,167 @@
+"""SQL Server queries for courses class."""
+
+from app.shared.database.rows import fetch_one_dict
+from app.shared.repository import delete_row, fetch_all, fetch_one, update_row
+
+
+_CLASS_SELECT = """
+    SELECT cl.id, cl.offering_id, cl.class_code, cl.lecturer_id, u.full_name AS lecturer_name,
+           cl.room, cl.day_of_week, cl.start_time, cl.end_time, cl.capacity, cl.status
+    FROM dbo.CourseClasses AS cl
+    LEFT JOIN dbo.Users AS u ON u.id = cl.lecturer_id
+"""
+
+
+_CLASS_FIELDS = (
+    "offering_id", "class_code", "lecturer_id", "room", "day_of_week",
+    "start_time", "end_time", "capacity", "status",
+)
+
+
+def get_classes_by_offering_id(offering_id: int) -> list[dict]:
+    """List classes of one offering with their assigned lecturer names.
+
+    Args:
+        offering_id: Offering primary key.
+
+    Returns:
+        Rows ordered by weekday, start time and class ID.
+    """
+    return fetch_all(_CLASS_SELECT + """
+        WHERE cl.offering_id = ? ORDER BY cl.day_of_week, cl.start_time, cl.id
+    """, offering_id)
+
+
+def get_course_class_by_id(class_id: int) -> dict | None:
+    """Join a class to its lecturer account by class ID.
+
+    Args:
+        class_id: Class primary key.
+
+    Returns:
+        The stored class and lecturer name, or None.
+    """
+    return fetch_one(_CLASS_SELECT + " WHERE cl.id = ?", class_id)
+
+
+def assignment_exists(cursor, offering_id, lecturer_id):
+    """Check for an active lecturer participating in the offering's course under HOLDLOCK.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        offering_id: Offering primary key.
+        lecturer_id: Lecturer primary key.
+
+    Returns:
+        True when the lecturer can be assigned.
+    """
+    return cursor.execute("""
+        SELECT 1 FROM dbo.CourseOfferings AS o WITH (HOLDLOCK)
+        JOIN dbo.LecturersCourseParticipations AS p WITH (HOLDLOCK) ON p.course_id = o.course_id
+        JOIN dbo.Users AS u WITH (HOLDLOCK) ON u.id = p.lecturer_id
+        WHERE o.id = ? AND p.lecturer_id = ? AND UPPER(u.status) = 'ACTIVE' AND UPPER(u.role) = 'LECTURER'
+    """, offering_id, lecturer_id).fetchone() is not None
+
+
+def class_has_requests(cursor, class_id):
+    """Check for any student request referencing a class while holding the matching range.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        class_id: Class primary key.
+
+    Returns:
+        True when at least one request exists.
+    """
+    return cursor.execute("""
+        SELECT TOP (1) id FROM dbo.StudentClassRequests WITH (HOLDLOCK) WHERE class_id = ?
+    """, class_id).fetchone() is not None
+
+
+def count_enrollments(cursor, class_id):
+    """Count all enrollments joined through this class's requests under HOLDLOCK.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        class_id: Class primary key.
+
+    Returns:
+        The total across all enrollment statuses.
+    """
+    return cursor.execute("""
+        SELECT COUNT_BIG(*) FROM dbo.StudentClassRequests AS r WITH (HOLDLOCK)
+        JOIN dbo.StudentEnrollments AS e WITH (HOLDLOCK) ON e.class_request_id = r.id
+        WHERE r.class_id = ?
+    """, class_id).fetchval()
+
+
+def lock_class(cursor, class_id):
+    """Read the class under UPDLOCK and HOLDLOCK before editing it.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        class_id: Class primary key.
+
+    Returns:
+        The stored assignment, capacity and times, or None.
+    """
+    return cursor.execute("""
+        SELECT offering_id, lecturer_id, capacity, start_time, end_time
+        FROM dbo.CourseClasses WITH (UPDLOCK, HOLDLOCK) WHERE id = ?
+    """, class_id).fetchone()
+
+
+def insert_class(cursor, values):
+    """Insert the complete set of mapped class columns.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        values: Validated fields mapped to stored class columns.
+
+    Returns:
+        The new class ID.
+    """
+    return cursor.execute("""
+        INSERT INTO dbo.CourseClasses
+            (offering_id, class_code, lecturer_id, room, day_of_week, start_time, end_time, capacity, status)
+        OUTPUT INSERTED.id VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, [values[field] for field in _CLASS_FIELDS]).fetchval()
+
+
+def read_class(cursor, class_id):
+    """Join a class to its assigned lecturer on the active write connection.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        class_id: Class primary key.
+
+    Returns:
+        The stored class and lecturer name, or None.
+    """
+    return fetch_one_dict(cursor.execute(_CLASS_SELECT + " WHERE cl.id = ?", class_id))
+
+
+def patch_class(cursor, class_id, values):
+    """Update supplied allowlisted class columns on the locked row.
+
+    Args:
+        cursor: Open ODBC cursor owned by the caller's transaction.
+        class_id: Class primary key.
+        values: Validated fields mapped to stored class columns.
+
+    Returns:
+        The updated columns, or None.
+    """
+    return update_row(cursor, "CourseClasses", _CLASS_FIELDS, class_id, values)
+
+
+def delete_course_class(class_id: int) -> bool:
+    """Delete a class by primary key, subject to its foreign keys.
+
+    Args:
+        class_id: Class primary key.
+
+    Returns:
+        True when the class was deleted.
+    """
+    return delete_row("CourseClasses", class_id)
