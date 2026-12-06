@@ -4,33 +4,20 @@ from contextlib import closing
 from datetime import time
 
 from app.database.connection import get_connection
+from app.database.rows import fetch_all_dicts, fetch_one_dict
 from app.database.transaction import transaction
-
-
-def _rows(cursor) -> list[dict]:
-    """Map a result set to dictionaries using its selected column names."""
-    columns = [column[0] for column in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
-
-
-def _row(cursor) -> dict | None:
-    """Map a single result row, returning None when the record is absent."""
-    row = cursor.fetchone()
-    if row is None:
-        return None
-    return dict(zip((column[0] for column in cursor.description), row))
 
 
 def _fetch_all(sql: str, *params) -> list[dict]:
     """Execute a read-only query with positional ODBC parameters."""
     with closing(get_connection()) as connection:
-        return _rows(connection.cursor().execute(sql, params))
+        return fetch_all_dicts(connection.cursor().execute(sql, params))
 
 
 def _fetch_one(sql: str, *params) -> dict | None:
     """Read a single record on a short-lived connection."""
     with closing(get_connection()) as connection:
-        return _row(connection.cursor().execute(sql, params))
+        return fetch_one_dict(connection.cursor().execute(sql, params))
 
 
 def _update(cursor, table, fields, record_id, changes):
@@ -40,7 +27,7 @@ def _update(cursor, table, fields, record_id, changes):
         raise ValueError("No fields provided for update")
     assignments = ", ".join(f"{field} = ?" for field in columns)
     projection = ", ".join(f"INSERTED.{field}" for field in ("id", *fields))
-    return _row(cursor.execute(
+    return fetch_one_dict(cursor.execute(
         f"UPDATE dbo.{table} SET {assignments} OUTPUT {projection} WHERE id = ?",
         [changes[field] for field in columns] + [record_id],
     ))
@@ -119,7 +106,7 @@ def create_course(course_data: dict) -> dict:
             VALUES (?, ?, ?, ?, ?, ?)
         """, course_data["course_code"], course_data["title"], course_data.get("description"),
             course_data["credits"], course_data.get("department_id", 1), course_data.get("status", "Active"))
-        return _row(cursor)
+        return fetch_one_dict(cursor)
 
 
 def update_course(course_id: int, changes: dict) -> dict | None:
@@ -151,7 +138,7 @@ def create_term(term_data: dict) -> dict:
             INSERT INTO dbo.Terms (academic_year, semester)
             OUTPUT INSERTED.id, INSERTED.academic_year, INSERTED.semester VALUES (?, ?)
         """, term_data["academic_year"], term_data["semester"])
-        return _row(cursor)
+        return fetch_one_dict(cursor)
 
 
 def update_term(term_id: int, changes: dict) -> dict | None:
@@ -210,7 +197,7 @@ def create_course_offering(offering_data: dict) -> dict:
             OUTPUT INSERTED.id, INSERTED.course_id, INSERTED.term_id, INSERTED.status
             VALUES (?, ?, ?)
         """, offering_data["course_id"], offering_data["term_id"], offering_data.get("status", "Open"))
-        return _row(cursor)
+        return fetch_one_dict(cursor)
 
 
 def update_course_offering(offering_id: int, changes: dict) -> dict | None:
@@ -336,7 +323,7 @@ def _class_values(cursor, data: dict) -> dict:
 
 def _read_class_detail(cursor, class_id: int) -> dict:
     """Read back a class and its assigned lecturer on the command's connection."""
-    return _class_detail(_row(cursor.execute(_CLASS_SELECT + " WHERE cl.id = ?", class_id)))
+    return _class_detail(fetch_one_dict(cursor.execute(_CLASS_SELECT + " WHERE cl.id = ?", class_id)))
 
 
 def create_course_class(class_data: dict) -> dict:
@@ -458,7 +445,7 @@ def create_lecturer_course_participation(participation_data: dict) -> dict:
             """, lecturer_id, course_id).fetchval()
             if first_id is None:
                 first_id = pair_id
-        first = _row(cursor.execute(_PARTICIPATION_SELECT + " WHERE p.id = ?", first_id))
+        first = fetch_one_dict(cursor.execute(_PARTICIPATION_SELECT + " WHERE p.id = ?", first_id))
         return {
             "id": first_id, "lecturer": first["lecturer"],
             "course_id": [str(course_id) for course_id in course_ids],
@@ -482,7 +469,7 @@ def update_lecturer_course_participation(participation_id: int, changes: dict) -
             cursor.execute("""
                 UPDATE dbo.LecturersCourseParticipations SET lecturer_id = ?, course_id = ? WHERE id = ?
             """, lecturer_id, course_id, participation_id)
-        record = _row(cursor.execute(_PARTICIPATION_SELECT + " WHERE p.id = ?", participation_id))
+        record = fetch_one_dict(cursor.execute(_PARTICIPATION_SELECT + " WHERE p.id = ?", participation_id))
         return _participation_detail(record)
 
 
@@ -524,7 +511,7 @@ def get_course_by_lecturer(lecturer_name: str) -> list[dict]:
         lecturer = _lecturer_by_name(cursor, lecturer_name)
         if lecturer is None:
             return []
-        return _rows(cursor.execute("""
+        return fetch_all_dicts(cursor.execute("""
             SELECT c.id, c.course_code, c.title, c.credits, d.name AS department_name, c.status
             FROM dbo.LecturersCourseParticipations AS p
             JOIN dbo.Courses AS c ON c.id = p.course_id

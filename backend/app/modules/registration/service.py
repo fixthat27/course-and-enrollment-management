@@ -3,12 +3,12 @@
 from contextlib import closing, contextmanager
 from functools import wraps
 import logging
-import re
 
 import pyodbc
 
 from app.core.exceptions import AppError
 from app.database.connection import get_connection
+from app.database.errors import is_reference_or_check_violation, is_unique_violation
 from app.database.transaction import transaction
 from app.modules.registration import repository
 
@@ -64,7 +64,7 @@ def _duplicate_selection(code, message):
     try:
         yield
     except pyodbc.IntegrityError as exc:
-        if re.search(r"\((2601|2627)\)", str(exc)):
+        if is_unique_violation(exc):
             raise RegistrationError(code, message, 409) from exc
         raise
 
@@ -166,7 +166,7 @@ def _delete_request():
     try:
         yield
     except pyodbc.IntegrityError as exc:
-        if "(547)" in str(exc):
+        if is_reference_or_check_violation(exc):
             raise RegistrationError("RESOURCE_IN_USE", "Request is referenced by another record.", 409) from exc
         raise
 

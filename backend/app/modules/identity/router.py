@@ -2,8 +2,8 @@
 from fastapi import APIRouter, Depends, Path
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from fastapi.responses import JSONResponse
 from app.core.exceptions import AppError, AuthError, UserNotFoundError
+from app.core.http_errors import error_response
 from app.core.security import create_access_token
 from app.modules.identity import service
 from app.modules.identity.dependencies import get_current_user, require_roles
@@ -19,17 +19,14 @@ class IdentityRoute(APIRoute):
             try:
                 return await handler(request)
             except RequestValidationError:
-                return JSONResponse(status_code=422, content={"error": {
-                    "code": "INVALID_INPUT", "message": "Invalid request fields", "details": {}}})
+                return error_response(422, "INVALID_INPUT", "Invalid request fields")
             except AppError as exc:
                 code = getattr(exc, "code", "INVALID_INPUT")
                 if isinstance(exc, AuthError):
                     code = "INVALID_CREDENTIALS"
                 elif isinstance(exc, UserNotFoundError):
                     code = "USER_NOT_FOUND"
-                return JSONResponse(status_code=exc.status_code, content={"error": {
-                    "code": code, "message": exc.message, "details": {}}},
-                    headers={"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None)
+                return error_response(exc.status_code, code, exc.message)
         return handle
 
 

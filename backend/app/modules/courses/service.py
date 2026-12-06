@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import pyodbc
 from pydantic import BaseModel
 
+from app.database.errors import is_reference_or_check_violation, is_unique_violation
 from app.modules.courses import repository
 from app.modules.courses.schemas import (
     CourseClassCreate, CourseClassUpdate, CourseCreate, CourseOfferingCreate,
@@ -27,10 +28,9 @@ def _integrity_errors(duplicate: str = "Record already exists", *, deleting: boo
     try:
         yield
     except pyodbc.IntegrityError as exc:
-        diagnostic = str(exc)
-        if "(2601)" in diagnostic or "(2627)" in diagnostic:
+        if is_unique_violation(exc):
             raise ValueError(duplicate) from exc
-        if deleting and "(547)" in diagnostic:
+        if deleting and is_reference_or_check_violation(exc):
             raise ValueError("Cannot delete a record that is still in use") from exc
         raise ValueError("A referenced record is missing or a database constraint was violated") from exc
 

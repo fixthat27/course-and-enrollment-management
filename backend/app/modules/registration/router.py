@@ -5,12 +5,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
-from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 import pyodbc
 
 from app.core.exceptions import AppError
+from app.core.http_errors import error_response
 from app.modules.identity.dependencies import get_current_user
+from app.modules.identity.service import IdentityError
 from app.modules.registration import service
 from app.modules.registration.schemas import (
     MAX_SQL_INT,
@@ -31,16 +32,6 @@ from app.modules.registration.schemas import (
 logger = logging.getLogger(__name__)
 
 
-def _error_response(status_code, code, message, details=None, headers=None):
-    if status_code == 401 and headers is None:
-        headers = {"WWW-Authenticate": "Bearer"}
-    return JSONResponse(
-        status_code=status_code,
-        headers=headers,
-        content={"error": {"code": code, "message": message, "details": details or {}}},
-    )
-
-
 class RegistrationRoute(APIRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
@@ -53,28 +44,28 @@ class RegistrationRoute(APIRoute):
                     {"location": error["loc"], "type": error["type"]}
                     for error in exc.errors()
                 ]
-                return _error_response(422, "VALIDATION_ERROR", "Invalid request fields.", {"fields": fields})
+                return error_response(422, "VALIDATION_ERROR", "Invalid request fields.", {"fields": fields})
             except HTTPException as exc:
-                # The integrated Identity dependency uses HTTPException for bearer errors.
                 if exc.status_code == 401:
-                    return _error_response(
+                    return error_response(
                         401, "UNAUTHENTICATED", "Authentication is required.", headers=exc.headers,
                     )
                 raise
             except AppError as exc:
-                return _error_response(
+                if isinstance(exc, IdentityError) and exc.status_code == 401:
+                    return error_response(401, "UNAUTHENTICATED", "Authentication is required.")
+                return error_response(
                     exc.status_code, getattr(exc, "code", "INTERNAL_ERROR"),
                     exc.message, getattr(exc, "details", None),
                 )
             except (pyodbc.Error, ResponseValidationError) as exc:
                 logger.error("Registration route %s failed (%s)", self.name, type(exc).__name__)
-                return _error_response(500, "INTERNAL_ERROR", "Registration could not be processed.")
+                return error_response(500, "INTERNAL_ERROR", "Registration could not be processed.")
 
         return handle
 
 
 def _student_id(user: Annotated[dict, Depends(get_current_user)]) -> int:
-    # main's require_roles compares case-sensitively and does not check account status.
     service.require_active_student(user)
     return user["id"]
 

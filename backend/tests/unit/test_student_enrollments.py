@@ -166,9 +166,12 @@ def _login_as(user: dict):
     app.dependency_overrides[get_current_user] = lambda: user
 
 
-def test_endpoint_requires_authentication(client):
-    response = client.get("/api/v1/student-enrollments")
+@pytest.mark.parametrize("suffix", ["", "/me", "/1"])
+def test_endpoint_requires_authentication(client, suffix):
+    response = client.get(f"/api/v1/student-enrollments{suffix}")
     assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert response.json() == {"detail": "Missing authentication token"}
 
 
 def test_endpoint_rejects_invalid_status(client):

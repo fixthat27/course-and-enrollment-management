@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.routing import APIRoute
 
 from app.core.exceptions import AppError
 from app.modules.identity.dependencies import get_current_user
@@ -11,11 +12,23 @@ from app.modules.student_enrollments.schemas import (
     StudentEnrollmentResponse,
 )
 
-router = APIRouter(prefix="/student-enrollments", tags=["Student Enrollments"])
+class EnrollmentRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def handle(request):
+            try:
+                return await handler(request)
+            except AppError as exc:
+                headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+                raise HTTPException(exc.status_code, detail=exc.message, headers=headers) from exc
+
+        return handle
 
 
-def _to_http_error(exc: AppError) -> HTTPException:
-    return HTTPException(status_code=exc.status_code, detail=exc.message)
+router = APIRouter(
+    prefix="/student-enrollments", tags=["Student Enrollments"], route_class=EnrollmentRoute
+)
 
 
 @router.get(
@@ -27,10 +40,7 @@ def get_enrollments(
     filters: Annotated[StudentEnrollmentFilterQuery, Query()],
     current_user: dict = Depends(get_current_user),
 ):
-    try:
-        return service.list_enrollments(filters, current_user)
-    except AppError as exc:
-        raise _to_http_error(exc) from exc
+    return service.list_enrollments(filters, current_user)
 
 
 # Declared before "/{enrollment_id}" so "me" is never parsed as an ID
@@ -43,10 +53,7 @@ def get_my_enrollments(
     filters: Annotated[MyEnrollmentFilterQuery, Query()],
     current_user: dict = Depends(get_current_user),
 ):
-    try:
-        return service.list_my_enrollments(filters, current_user)
-    except AppError as exc:
-        raise _to_http_error(exc) from exc
+    return service.list_my_enrollments(filters, current_user)
 
 
 @router.get(
@@ -58,7 +65,4 @@ def get_enrollment(
     enrollment_id: int,
     current_user: dict = Depends(get_current_user),
 ):
-    try:
-        return service.get_enrollment(enrollment_id, current_user)
-    except AppError as exc:
-        raise _to_http_error(exc) from exc
+    return service.get_enrollment(enrollment_id, current_user)

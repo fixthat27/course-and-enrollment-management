@@ -1,4 +1,5 @@
 from app.database.connection import get_connection
+from app.database.rows import fetch_all_dicts
 
 # StudentEnrollments has no direct student/class/course columns, so they are resolved
 # through StudentClassRequests -> CourseClasses -> CourseOfferings -> Courses / Terms.
@@ -43,11 +44,6 @@ _BASE_SELECT = """
 """
 
 
-def _rows_to_dicts(cursor) -> list[dict]:
-    columns = [column[0] for column in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
-
-
 def get_enrollments(
     student_id: int | None = None,
     class_id: int | None = None,
@@ -90,7 +86,7 @@ def get_enrollments(
     try:
         cursor = connection.cursor()
         cursor.execute(query, *params)
-        return _rows_to_dicts(cursor)
+        return fetch_all_dicts(cursor)
     finally:
         connection.close()
 
@@ -100,7 +96,7 @@ def get_enrollment_by_id(enrollment_id: int) -> dict | None:
     try:
         cursor = connection.cursor()
         cursor.execute(_BASE_SELECT + " WHERE se.id = ?;", enrollment_id)
-        rows = _rows_to_dicts(cursor)
+        rows = fetch_all_dicts(cursor)
         return rows[0] if rows else None
     finally:
         connection.close()

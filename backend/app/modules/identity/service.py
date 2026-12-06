@@ -4,6 +4,7 @@ import pyodbc
 from pwdlib.exceptions import UnknownHashError
 from app.core.exceptions import AppError, AuthError, UserNotFoundError
 from app.core.security import hash_password, verify_password
+from app.database.errors import is_unique_violation
 from app.modules.identity import repository
 from app.modules.identity.schemas import Profile, validate_profile_fields
 
@@ -63,9 +64,8 @@ def _validate_dates(data):
 
 def _integrity_error(exc):
     # Classify known SQL Server error numbers without exposing SQL text to clients.
-    message = str(exc)
-    if "2601" in message or "2627" in message:
-        if "email" in message.lower():
+    if is_unique_violation(exc):
+        if "email" in str(exc).lower():
             return IdentityError("DUPLICATE_EMAIL", "Email already exists", 409)
         return IdentityError("DUPLICATE_CODE", "Profile code already exists", 409)
     return IdentityError("INVALID_INPUT", "Data violates a database constraint", 409)

@@ -1,16 +1,6 @@
 """Parameterized SQL Server queries. The caller owns the transaction and cursor."""
 
-
-def _one(cursor):
-    row = cursor.fetchone()
-    if row is None:
-        return None
-    return dict(zip((column[0] for column in cursor.description), row))
-
-
-def _all(cursor):
-    columns = [column[0] for column in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+from app.database.rows import fetch_all_dicts, fetch_one_dict
 
 
 def get_account(cursor, user_id):
@@ -19,7 +9,7 @@ def get_account(cursor, user_id):
         FROM dbo.Users WITH (HOLDLOCK)
         WHERE id = ?
     """, user_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def get_student_profile(cursor, student_id, *, write=False):
@@ -33,7 +23,7 @@ def get_student_profile(cursor, student_id, *, write=False):
         FROM dbo.Students s WITH ({lock})
         WHERE s.id = ?
     """, student_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def get_offering(cursor, offering_id):
@@ -43,7 +33,7 @@ def get_offering(cursor, offering_id):
         JOIN dbo.Courses c WITH (HOLDLOCK) ON c.id = o.course_id
         WHERE o.id = ?
     """, offering_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def course_request_exists(cursor, student_id, offering_id):
@@ -61,7 +51,7 @@ def insert_course_request(cursor, student_id, offering_id):
                INSERTED.selected_at, INSERTED.locked_at
         VALUES (?, ?, 'Selected', SYSUTCDATETIME())
     """, student_id, offering_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def get_owned_course_request(cursor, student_id, request_id):
@@ -70,7 +60,7 @@ def get_owned_course_request(cursor, student_id, request_id):
         FROM dbo.StudentCourseRequests WITH (UPDLOCK, HOLDLOCK)
         WHERE id = ? AND student_id = ?
     """, request_id, student_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def course_request_has_dependents(cursor, request_id):
@@ -115,7 +105,7 @@ def get_selected_course_requests(cursor, student_id, term_id):
         JOIN dbo.CourseOfferings o WITH (HOLDLOCK) ON o.id = cr.offering_id
         JOIN dbo.Courses c WITH (HOLDLOCK) ON c.id = o.course_id
     """ + _TERM_SELECTION + " ORDER BY cr.id", student_id, term_id)
-    return _all(cursor)
+    return fetch_all_dicts(cursor)
 
 
 def lock_selected_course_requests(cursor, student_id, term_id):
@@ -135,7 +125,7 @@ def get_course_request_for_class(cursor, student_id, class_request_id):
         JOIN dbo.StudentClassRequests xr ON xr.course_request_id = cr.id
         WHERE xr.id = ? AND cr.student_id = ?
     """, class_request_id, student_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def get_class_request(cursor, course_request_id, class_request_id=None):
@@ -158,7 +148,7 @@ def get_class_request(cursor, course_request_id, class_request_id=None):
         WHERE {where}
         ORDER BY xr.id
     """, *params)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def get_class(cursor, class_id):
@@ -168,7 +158,7 @@ def get_class(cursor, class_id):
         FROM dbo.CourseClasses WITH (UPDLOCK, HOLDLOCK)
         WHERE id = ?
     """, class_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def get_enrollments_for_requests(cursor, course_request_id, class_request_id):
@@ -180,7 +170,7 @@ def get_enrollments_for_requests(cursor, course_request_id, class_request_id):
         WHERE course_request_id = ? OR class_request_id = ?
         ORDER BY id
     """, course_request_id, class_request_id)
-    return _all(cursor)
+    return fetch_all_dicts(cursor)
 
 
 def count_class_enrollments(cursor, class_id):
@@ -208,7 +198,7 @@ def insert_class_request(cursor, course_request_id, student_id, class_id):
     """ + _CLASS_OUTPUT + """
         VALUES (?, ?, ?, 'Selected', SYSUTCDATETIME())
     """, course_request_id, student_id, class_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def replace_class_request(cursor, request_id, class_id):
@@ -217,7 +207,7 @@ def replace_class_request(cursor, request_id, class_id):
     """ + _CLASS_OUTPUT + """
         WHERE id = ? AND status = 'Selected'
     """, class_id, request_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def delete_class_request(cursor, request_id):
@@ -234,7 +224,7 @@ def lock_class_request(cursor, request_id):
     """ + _CLASS_OUTPUT + """
         WHERE id = ? AND status = 'Selected'
     """, request_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def insert_enrollment(cursor, course_request_id, class_request_id):
@@ -245,7 +235,7 @@ def insert_enrollment(cursor, course_request_id, class_request_id):
                INSERTED.progress_score, INSERTED.final_score, INSERTED.letter_grade
         VALUES (?, ?, 'Verified', NULL, NULL, NULL)
     """, course_request_id, class_request_id)
-    return _one(cursor)
+    return fetch_one_dict(cursor)
 
 
 def list_requests(cursor, student_id, filters, *, classes=False):
@@ -302,4 +292,4 @@ def list_requests(cursor, student_id, filters, *, classes=False):
             ON e.course_request_id = p.course_request_id AND e.class_request_id = xr.id
         ORDER BY p.page_id
     """, *params, filters.offset, filters.limit)
-    return {"items": _all(cursor), "total": total, "limit": filters.limit, "offset": filters.offset}
+    return {"items": fetch_all_dicts(cursor), "total": total, "limit": filters.limit, "offset": filters.offset}

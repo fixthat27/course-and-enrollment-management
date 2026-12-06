@@ -1,6 +1,7 @@
 """Parameterized T-SQL; profile keys use id in the approved DDL."""
 from contextlib import closing
 from app.database.connection import get_connection
+from app.database.rows import fetch_all_dicts
 from app.database.transaction import transaction
 
 # Table/column identifiers below are application constants, never client input.
@@ -10,11 +11,6 @@ PROFILES = {
     "Manager": ("Managers", {"manager_code"}),
 }
 USER_COLUMNS = "u.id, u.email, u.full_name, u.dob, u.gender, u.role, u.status"
-
-
-def _rows(cursor):
-    columns = [c[0] for c in cursor.description]
-    return [dict(zip(columns, row)) for row in cursor.fetchall()]
 
 
 def _profile(cursor, user):
@@ -30,14 +26,14 @@ def _profile(cursor, user):
         + (" LEFT JOIN dbo.Departments d ON d.id = p.department_id" if department else "")
         + " WHERE p.id = ?", user["id"],
     )
-    profiles = _rows(cursor)
+    profiles = fetch_all_dicts(cursor)
     user["profile"] = profiles[0] if profiles else None
     return user
 
 
 def _get(cursor, user_id):
     cursor.execute(f"SELECT {USER_COLUMNS} FROM dbo.Users u WHERE u.id = ?", user_id)
-    rows = _rows(cursor)
+    rows = fetch_all_dicts(cursor)
     return _profile(cursor, rows[0] if rows else None)
 
 
@@ -49,7 +45,7 @@ def get_user_by_id(user_id):
 def get_user_by_email(email):
     with closing(get_connection()) as connection, closing(connection.cursor()) as cursor:
         cursor.execute(f"SELECT {USER_COLUMNS}, u.password_hash FROM dbo.Users u WHERE u.email = ?", email)
-        rows = _rows(cursor)
+        rows = fetch_all_dicts(cursor)
         return rows[0] if rows else None
 
 
@@ -84,7 +80,7 @@ def get_all_users(filters=None):
                        " COALESCE(s.department_id, l.department_id) AS department_id" + source
                        + " ORDER BY u.id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
                        *params, filters.offset, filters.limit)
-        items = _rows(cursor)
+        items = fetch_all_dicts(cursor)
     return {"items": items, "total": total, "limit": filters.limit, "offset": filters.offset}
 
 
