@@ -4,7 +4,7 @@
 ALTER TABLE dbo.Departments
     ADD CONSTRAINT CK_Departments_Name_NotEmpty 
         CHECK (LEN(LTRIM(RTRIM(name))) > 0),
-    ADD CONSTRAINT CK_Departments_Email_Format 
+    CONSTRAINT CK_Departments_Email_Format
         CHECK (email IS NULL OR (email LIKE '_%@_%._%' AND email NOT LIKE '% %'));
 GO
 
@@ -14,17 +14,17 @@ GO
 ALTER TABLE dbo.Users
     ADD CONSTRAINT CK_Users_Email_Format 
         CHECK (email LIKE '_%@_%._%' AND email NOT LIKE '% %'),
-    ADD CONSTRAINT CK_Users_FullName_NotEmpty 
+    CONSTRAINT CK_Users_FullName_NotEmpty
         CHECK (LEN(LTRIM(RTRIM(full_name))) > 0),
-    ADD CONSTRAINT CK_Users_PasswordHash_NotEmpty 
+    CONSTRAINT CK_Users_PasswordHash_NotEmpty
         CHECK (LEN(LTRIM(RTRIM(password_hash))) > 0),
-    ADD CONSTRAINT CK_Users_Gender 
+    CONSTRAINT CK_Users_Gender
         CHECK (gender IS NULL OR gender IN ('Male', 'Female', 'Other', 'MALE', 'FEMALE', 'OTHER')),
-    ADD CONSTRAINT CK_Users_Role 
+    CONSTRAINT CK_Users_Role
         CHECK (role IN ('Manager', 'Lecturer', 'Student', 'MANAGER', 'LECTURER', 'STUDENT')),
-    ADD CONSTRAINT CK_Users_Status 
+    CONSTRAINT CK_Users_Status
         CHECK (status IN ('Active', 'Inactive', 'Locked', 'Suspended', 'ACTIVE', 'INACTIVE', 'LOCKED', 'SUSPENDED')),
-    ADD CONSTRAINT CK_Users_DOB 
+    CONSTRAINT CK_Users_DOB
         CHECK (dob IS NULL OR (dob >= '1930-01-01' AND dob <= DATEADD(YEAR, -16, CAST(GETDATE() AS DATE))));
 GO
 
@@ -41,9 +41,9 @@ GO
 ALTER TABLE dbo.Students
     ADD CONSTRAINT CK_Students_Code_NotEmpty 
         CHECK (LEN(LTRIM(RTRIM(student_code))) > 0),
-    ADD CONSTRAINT CK_Students_AdmissionYear 
+    CONSTRAINT CK_Students_AdmissionYear
         CHECK (admission_year IS NULL OR (admission_year >= 1956 AND admission_year <= YEAR(GETDATE()))),
-    ADD CONSTRAINT CK_Students_Status 
+    CONSTRAINT CK_Students_Status
         CHECK (status IN ('Undergraduate', 'Graduate', 'Postgraduate'));
 GO
 
@@ -53,14 +53,14 @@ GO
 ALTER TABLE dbo.Terms 
     ADD CONSTRAINT CK_Terms_AcademicYear
         CHECK (academic_year > 0),
-    ADD CONSTRAINT CK_Terms_Semester
+    CONSTRAINT CK_Terms_Semester
         CHECK (semester BETWEEN 1 AND 3);
 GO
 
 ALTER TABLE dbo.Courses
     ADD CONSTRAINT CK_Courses_Credits
         CHECK (credits >= 0 AND credits <= 5),
-    ADD CONSTRAINT CK_Courses_Status
+    CONSTRAINT CK_Courses_Status
         CHECK (status IN ('Active', 'Inactive'));
 GO
 
@@ -72,11 +72,11 @@ GO
 ALTER TABLE dbo.CourseClasses
     ADD CONSTRAINT CK_CourseClasses_DayOfWeek
         CHECK (day_of_week BETWEEN 1 AND 7),
-    ADD CONSTRAINT CK_CourseClasses_Time
+    CONSTRAINT CK_CourseClasses_Time
         CHECK (end_time > start_time),
-    ADD CONSTRAINT CK_CourseClasses_Capacity
+    CONSTRAINT CK_CourseClasses_Capacity
         CHECK (capacity > 0 AND capacity <= 800),
-    ADD CONSTRAINT CK_CourseClasses_Status
+    CONSTRAINT CK_CourseClasses_Status
         CHECK (status IN ('Open', 'Ongoing', 'Close', 'Closed'));
 GO
 
@@ -86,7 +86,7 @@ GO
 ALTER TABLE dbo.StudentCourseRequests
     ADD CONSTRAINT CK_StudentCourseRequests_Status
         CHECK (status IN ('Selected', 'Locked', 'Cancelled')),
-    ADD CONSTRAINT CK_StudentCourseRequests_LockTime
+    CONSTRAINT CK_StudentCourseRequests_LockTime
         CHECK (
             locked_at IS NULL
             OR (
@@ -99,7 +99,7 @@ GO
 ALTER TABLE dbo.StudentClassRequests
     ADD CONSTRAINT CK_StudentClassRequests_Status
         CHECK (status IN ('Selected', 'Locked', 'Cancelled')),
-    ADD CONSTRAINT CK_StudentClassRequests_LockTime
+    CONSTRAINT CK_StudentClassRequests_LockTime
         CHECK (
             locked_at IS NULL
             OR (
@@ -115,13 +115,13 @@ GO
 ALTER TABLE dbo.StudentEnrollments
     ADD CONSTRAINT CK_StudentEnrollments_Status
         CHECK (status IN ('Verified', 'Studying', 'Completed', 'Dropped')),
-    ADD CONSTRAINT CK_StudentEnrollments_ProgressScore
+    CONSTRAINT CK_StudentEnrollments_ProgressScore
         CHECK (progress_score IS NULL OR (progress_score BETWEEN 0 AND 10)),
-    ADD CONSTRAINT CK_StudentEnrollments_FinalScore
+    CONSTRAINT CK_StudentEnrollments_FinalScore
         CHECK (final_score IS NULL OR (final_score BETWEEN 0 AND 10)),
-    ADD CONSTRAINT CK_StudentEnrollments_LetterGrade
+    CONSTRAINT CK_StudentEnrollments_LetterGrade
         CHECK (letter_grade IS NULL OR letter_grade IN ('A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F')),
-    ADD CONSTRAINT CK_StudentEnrollments_Completed
+    CONSTRAINT CK_StudentEnrollments_Completed
         CHECK (
             status <> 'Completed'
             OR (
