@@ -1,10 +1,13 @@
 from unittest.mock import patch
+
 import pytest
 
-from app.core.exceptions import AuthError
-from app.core.security import create_access_token, decode_access_token, hash_password, verify_password
-from app.modules.identity import service
-from app.modules.identity.schemas import LoginRequest, UserCreate
+from app.modules.identity.auth import service as auth_service
+from app.modules.identity.auth.tokens import create_access_token, decode_access_token
+from app.modules.identity.exceptions import AuthError
+from app.modules.identity.manage_user import service
+from app.modules.identity.manage_user.schemas import UserCreate
+from app.shared.utils import hash_password, verify_password
 
 
 def test_password_hashing():
@@ -30,15 +33,15 @@ def test_authenticate_user_invalid_password():
         "password_hash": hash_password("CorrectPass"),
         "status": "Active",
     }
-    with patch("app.modules.identity.repository.get_user_by_email", return_value=fake_user):
+    with patch("app.modules.identity.manage_user.repository.get_user_by_email", return_value=fake_user):
         with pytest.raises(AuthError, match="Invalid credentials"):
-            service.authenticate_user("test@edu.vn", "WrongPass")
+            auth_service.authenticate_user("test@edu.vn", "WrongPass")
 
 
 def test_authenticate_user_not_found():
-    with patch("app.modules.identity.repository.get_user_by_email", return_value=None):
+    with patch("app.modules.identity.manage_user.repository.get_user_by_email", return_value=None):
         with pytest.raises(AuthError, match="Invalid credentials"):
-            service.authenticate_user("unknown@edu.vn", "AnyPass")
+            auth_service.authenticate_user("unknown@edu.vn", "AnyPass")
 
 
 def test_create_user_duplicate_email():
@@ -50,6 +53,6 @@ def test_create_user_duplicate_email():
         role="Student",
         profile={"student_code": "SV001"},
     )
-    with patch("app.modules.identity.repository.get_user_by_email", return_value=existing):
+    with patch("app.modules.identity.manage_user.repository.get_user_by_email", return_value=existing):
         with pytest.raises(service.IdentityError, match="Email already exists"):
             service.create_user(payload)

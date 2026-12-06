@@ -22,44 +22,26 @@ FastAPI backend for managing courses and user enrollment with SQL Server persist
 
 ## Project structure
 
+```text
+backend/
+├── app/
+│   ├── main.py           # FastAPI application
+│   ├── api.py            # /api/v1 feature router registry
+│   ├── shared/           # SQL Server infrastructure, common validation and errors
+│   └── modules/
+│       ├── identity/     # auth, manage_user
+│       ├── courses/      # catalog, offerings, class, participation
+│       ├── facility/     # department, term
+│       ├── registration/ # course, class, confirmation
+│       └── enrollment/
+├── requirements.txt
+└── tests/
+database/
+├── script/
+└── tests/
 ```
-course-and-enrollment-management/
-├── backend/
-│   ├── app/
-│   │   ├── main.py                 # FastAPI application
-│   │   ├── api.py                  # Unified API router registry (/api/v1)
-│   │   ├── core/                   # Shared infrastructure & utilities
-│   │   │   ├── config.py           # Environment-based settings
-│   │   │   ├── security.py         # Password hashing & JWT helpers
-│   │   │   └── exceptions.py       # Custom application exceptions
-│   │   ├── database/
-│   │   │   ├── connection.py       # pyodbc connection factory
-│   │   │   └── transaction.py      # transaction context manager
-│   │   ├── modules/                # Business-based domain modules
-│   │   │   ├── identity/           # Users & Authentication domain
-│   │   │   │   ├── dependencies.py # Auth & RBAC dependencies
-│   │   │   │   ├── repository.py   # DB queries for Users table
-│   │   │   │   ├── router.py       # /auth and /users endpoints
-│   │   │   │   ├── schemas.py      # User & Auth Pydantic models
-│   │   │   │   └── service.py      # Auth & User business logic
-│   │   │   └── courses/            # Course management domain
-│   │   │       ├── repository.py   # DB queries for Courses table
-│   │   │       ├── router.py       # /courses endpoints
-│   │   │       ├── schemas.py      # Course Pydantic models
-│   │   │       └── service.py      # Course business logic & validation
-│   │   ├── repositories/           # Backward-compatibility layer
-│   │   ├── routers/                # Backward-compatibility layer
-│   │   ├── schemas/                # Backward-compatibility layer
-│   │   └── services/               # Backward-compatibility layer
-│   ├── requirements.txt            # Python dependencies
-│   └── .env.example                # Environment variable template
-├── database/
-│   ├── 01_database.sql             # CREATE DATABASE
-│   ├── 02_tables.sql               # Tables definition
-│   ├── 03_constraints.sql          # Constraints definition
-│   └── 05_data.sql                 # Seed data
-└── README.md
-```
+
+The [backend skill](docs/skills/course-enrollment-audit/SKILL.md) describes layer responsibilities and documentation standards. The [refactor map](docs/BACKEND_REFACTOR_MAP.md) lists the old and new locations of backend symbols.
 
 ## Setup
 
@@ -70,6 +52,8 @@ Run the SQL scripts in order against a SQL Server instance:
 ```sql
 :r database/01_database.sql
 :r database/02_tables.sql
+:r database/03_contraints.sql
+:r database/04_indexes.sql
 :r database/05_data.sql
 ```
 

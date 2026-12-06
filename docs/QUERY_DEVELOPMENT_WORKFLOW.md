@@ -11,7 +11,7 @@ Each business domain is encapsulated in its own directory under `backend/app/mod
 
 ```text
 backend/app/modules/<module_name>/
-├── __init__.py         # Exports the module's main router
+├── __init__.py         # Package marker
 ├── schemas.py          # Data Transfer Objects (DTOs) - Pydantic models
 ├── repository.py       # Direct database access layer (pyodbc)
 ├── service.py          # Business logic, validation, and data processing
@@ -44,11 +44,17 @@ SQL Server
 
 The router handles HTTP concerns, the service coordinates business rules, and the repository is responsible for database access. Keeping these responsibilities separate makes modules easier to test and maintain.
 
+### Course feature packages
+
+The `courses/` module groups its router, service, repository, and DTOs by feature under `catalog/`, `offerings/`, `class/`, and `participation/`. Catalog owns course definitions. Offerings own the association between a course and a term. Classes own scheduling, capacity, and assignment checks. The `facility/term/` package owns academic years and semesters. Participations own the lecturer–course relationship.
+
+Each course feature router declares its own prefix and Swagger tag, such as `/courses/classes` and `Course Classes`. `app/api.py` registers these routers under `/api/v1`. Import each service, repository, or DTO from its owning feature package. `shared/` holds helpers used by multiple features. Checks that must share a transaction take the caller's cursor, including lecturer lookup during assignment and participation changes.
+
 ---
 
 ## II. Six-Step Workflow for Implementing a Query Feature
 
-**Running example:** Implement an endpoint that retrieves the list of course classes belonging to a specific course. This feature may belong to the `courses` or `scheduling` module, depending on the domain boundaries established by the project.
+**Running example:** Implement an endpoint that retrieves the list of course classes belonging to a specific course. In this repository, place the query and route under `courses/class/`. The examples below illustrate a proposed query. Its owning feature router is registered in `app/api.py`.
 
 ### Step 1: Define the DTOs and API Contract in `schemas.py`
 
@@ -59,7 +65,7 @@ Before writing the database query, define the API contract:
 3. **Validation rules:** Which fields are required, and what constraints apply?
 
 ```python
-# backend/app/modules/courses/schemas.py
+# backend/app/modules/courses/class/schemas.py
 from datetime import time
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -111,8 +117,8 @@ class CourseClassFilterQuery(BaseModel):
 The Repository layer has one primary responsibility: communicate with SQL Server through `pyodbc`, execute SQL statements, and return data in a predictable format, such as `dict` or `list[dict]`.
 
 ```python
-# backend/app/modules/courses/repository.py
-from app.database.connection import get_connection
+# backend/app/modules/courses/class/repository.py
+from app.shared.database.connection import get_connection
 
 
 def get_classes_by_course_id(
@@ -192,9 +198,10 @@ The Service layer contains the application's **business logic**. Its responsibil
 - Raising application-level exceptions when a business rule is violated.
 
 ```python
-# backend/app/modules/courses/service.py
-from app.modules.courses import repository
-from app.modules.courses.schemas import CourseClassFilterQuery
+# backend/app/modules/courses/class/service.py
+from app.modules.courses.catalog import repository as catalog_repository
+from . import repository
+from .schemas import CourseClassFilterQuery
 
 
 def list_classes_by_course(
@@ -202,7 +209,7 @@ def list_classes_by_course(
     filters: CourseClassFilterQuery,
 ):
     # 1. Check whether the course exists
-    course = repository.get_course_by_id(course_id)
+    course = catalog_repository.get_course_by_id(course_id)
 
     if course is None:
         raise ValueError(f"Course with ID {course_id} was not found")
@@ -237,22 +244,22 @@ The Router layer handles HTTP-specific responsibilities:
 - Returning the response and translating application exceptions into appropriate HTTP status codes.
 
 ```python
-# backend/app/modules/courses/router.py
+# backend/app/modules/courses/class/router.py
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.modules.courses import service
-from app.modules.courses.schemas import (
+from . import service
+from .schemas import (
     CourseClassFilterQuery,
     CourseClassResponse,
 )
-from app.modules.identity.dependencies import get_current_user
+from app.modules.identity.auth.dependencies import get_current_user
 
 
-router = APIRouter(prefix="/courses", tags=["Courses"])
+router = APIRouter(prefix="/courses/classes", tags=["Course Classes"])
 
 
 @router.get(
-    "/{course_id}/classes",
+    "/by-course/{course_id}",
     response_model=list[CourseClassResponse],
     summary="Get the list of course classes for a course",
 )
@@ -289,14 +296,9 @@ def get_classes_of_course(
 
 After implementing a module, register its router so that clients can access its endpoints.
 
-#### 5.1. Export the Router from the Module's `__init__.py`
+#### 5.1. Reuse the Existing Feature Router
 
-```python
-# backend/app/modules/courses/__init__.py
-from app.modules.courses.router import router
-
-__all__ = ["router"]
-```
+Add class routes to the router in `backend/app/modules/courses/class/router.py`.
 
 #### 5.2. Register the Router in `backend/app/api.py`
 
@@ -306,23 +308,24 @@ __all__ = ["router"]
 # backend/app/api.py
 from fastapi import APIRouter
 
-from app.modules.courses.router import router as courses_router
-from app.modules.identity.router import auth_router, users_router
-# from app.modules.scheduling.router import router as scheduling_router
-# from app.modules.enrollments.router import router as enrollments_router
+from app.modules.courses.catalog.router import router as catalog_router
+from importlib import import_module
 
+classes_router = import_module("app.modules.courses.class.router").router
+from app.modules.courses.offerings.router import router as offerings_router
+from app.modules.courses.participation.router import router as participations_router
+from app.modules.facility.term.router import router as terms_router
 
 api_router = APIRouter(prefix="/api/v1")
 
-# Register module routers
-api_router.include_router(auth_router)
-api_router.include_router(users_router)
-api_router.include_router(courses_router)
-# api_router.include_router(scheduling_router)
-# api_router.include_router(enrollments_router)
+api_router.include_router(offerings_router)
+api_router.include_router(catalog_router)
+api_router.include_router(classes_router)
+api_router.include_router(participations_router)
+api_router.include_router(terms_router)
 ```
 
-Choose one consistent import convention across the project. If modules export their routers through `__init__.py`, `api.py` can import from the module package; otherwise, import directly from `router.py`. The important point is to use one convention consistently and avoid unnecessary duplicate exports.
+The catalog uses an empty decorator path for its collection at `/api/v1/courses`. Register the offerings collection before the catalog router so its static path takes priority over `/courses/{course_id}`.
 
 #### 5.3. Include the API Router in `backend/app/main.py`
 
@@ -365,14 +368,16 @@ from unittest.mock import patch
 
 import pytest
 
-from app.modules.courses import service
-from app.modules.courses.schemas import CourseClassFilterQuery
+from importlib import import_module
+
+service = import_module("app.modules.courses.class.service")
+CourseClassFilterQuery = import_module("app.modules.courses.class.schemas").CourseClassFilterQuery
 
 
 def test_list_classes_by_course_not_found():
     # Simulate a repository result in which the course does not exist
     with patch(
-        "app.modules.courses.repository.get_course_by_id",
+        "app.modules.courses.catalog.repository.get_course_by_id",
         return_value=None,
     ):
         with pytest.raises(ValueError, match="was not found"):
@@ -395,11 +400,11 @@ def test_list_classes_by_course_success():
     ]
 
     with patch(
-        "app.modules.courses.repository.get_course_by_id",
+        "app.modules.courses.catalog.repository.get_course_by_id",
         return_value=fake_course,
     ):
         with patch(
-            "app.modules.courses.repository.get_classes_by_course_id",
+            "app.modules.courses.class.repository.get_classes_by_course_id",
             return_value=fake_classes,
         ):
             result = service.list_classes_by_course(
@@ -501,4 +506,3 @@ For each endpoint, document its purpose, parameters, authorization requirements,
 - The example assumes that `CourseClasses`, `CourseOfferings`, and `Users` contain the referenced columns and relationships. Confirm these names and foreign-key relationships against the project's actual SQL Server schema before using the query.
 - The example uses `ValueError` for brevity. A dedicated exception type is preferable in a larger application.
 - The example assumes that the endpoint requires an authenticated user. Whether it also requires a specific role or resource-level permission depends on the application's authorization rules.
-- The choice between placing this feature in `courses` or `scheduling` should follow the project's established domain ownership. Avoid placing the same business operation in multiple modules.

@@ -1,12 +1,21 @@
+from importlib import import_module
 from unittest.mock import patch
 
-import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+import pytest
 
 from app.main import app
-from app.modules.courses import service
-from app.modules.courses.schemas import CourseClassCreate, CourseClassUpdate, CourseCreate, CourseUpdate
+from app.modules.courses.catalog import repository as catalog_repository, service as catalog_service
+from app.modules.courses.catalog.schemas import CourseCreate, CourseUpdate
+from app.modules.courses.offerings import repository as offering_repository
+from app.modules.courses.participation import service as participation_service
+
+
+class_service = import_module("app.modules.courses.class.service")
+class_schemas = import_module("app.modules.courses.class.schemas")
+CourseClassCreate = class_schemas.CourseClassCreate
+CourseClassUpdate = class_schemas.CourseClassUpdate
 
 
 def test_create_course_duplicate_code():
@@ -16,9 +25,9 @@ def test_create_course_duplicate_code():
         credits=3,
         department_id=1,
     )
-    with patch("app.modules.courses.repository.get_course_by_code", return_value={"id": 1, "course_code": "IT3011"}):
+    with patch.object(catalog_repository, "get_course_by_code", return_value={"id": 1, "course_code": "IT3011"}):
         with pytest.raises(ValueError, match="Course code 'IT3011' already exists"):
-            service.create_course(payload)
+            catalog_service.create_course(payload)
 
 
 def test_course_validation_credits():
@@ -56,7 +65,7 @@ def test_class_validation_matches_sql_schedule_and_capacity(changes):
 
 
 def test_catalog_endpoint_combines_filters_without_changing_response_shape():
-    with patch("app.modules.courses.repository.get_all_courses", return_value=[]) as query:
+    with patch.object(catalog_repository, "get_all_courses", return_value=[]) as query:
         response = TestClient(app).get("/api/v1/courses", params={"q": "_", "department_id": 2, "lecturer_id": 7})
     assert response.status_code == 200
     assert response.json() == []
@@ -64,16 +73,43 @@ def test_catalog_endpoint_combines_filters_without_changing_response_shape():
 
 
 def test_invalid_lecturer_filter_is_rejected_before_query():
-    with patch("app.modules.courses.repository.get_all_courses") as query:
+    with patch.object(catalog_repository, "get_all_courses") as query:
         response = TestClient(app).get("/api/v1/courses?lecturer_id=0")
     assert response.status_code == 422
     query.assert_not_called()
 
 
+def test_course_feature_routes_have_distinct_tags():
+    paths = app.openapi()["paths"]
+    expected_routes = {
+        "": "Courses",
+        "/{course_id}": "Courses",
+        "/offerings": "Course Offerings",
+        "/offerings/{course_offering_id}": "Course Offerings",
+        "/classes": "Course Classes",
+        "/classes/{class_id}": "Course Classes",
+        "/lecturer-participations": "Lecturer Participations",
+        "/lecturer-participations/{participation_id}": "Lecturer Participations",
+        "/terms/{term_id}": "Terms",
+    }
+    for path, tag in expected_routes.items():
+        for operation in paths[f"/api/v1/courses{path}"].values():
+            assert operation["tags"] == [tag]
+
+
+def test_offering_collection_reaches_the_offering_router():
+    with patch.object(offering_repository, "get_all_course_offerings", return_value=[]) as query:
+        response = TestClient(app).get("/api/v1/courses/offerings")
+
+    assert response.status_code == 200
+    assert response.json() == []
+    query.assert_called_once_with()
+
+
 def test_unknown_offering_is_distinct_from_an_empty_schedule():
-    with patch("app.modules.courses.repository.get_course_offering_by_id", return_value=None):
+    with patch.object(offering_repository, "get_course_offering_by_id", return_value=None):
         with pytest.raises(ValueError, match="offering not found"):
-            service.list_classes_by_offering(999)
+            class_service.list_classes_by_offering(999)
 
 
 @pytest.mark.parametrize("ids,titles", [
@@ -81,7 +117,7 @@ def test_unknown_offering_is_distinct_from_an_empty_schedule():
     (["abc"], ["One"]), (["2147483648"], ["One"]),
 ])
 def test_participation_rejects_invalid_pairs_before_opening_transaction(ids, titles):
-    with patch("app.modules.courses.repository.transaction") as transaction:
+    with patch.object(participation_service, "transaction_cursor") as transaction:
         response = TestClient(app).post(
             "/api/v1/courses/lecturer-participations",
             json={"lecturer": "Lecturer", "course_id": ids, "course_name": titles},

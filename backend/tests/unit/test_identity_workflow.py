@@ -1,12 +1,15 @@
 from unittest.mock import MagicMock, patch
-from contextlib import contextmanager
-import pytest
+
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+import pytest
+
 from app.main import app
-from app.modules.identity import repository, service
-from app.modules.identity.schemas import UserCreate, UserUpdate, UserFilterQuery
-from app.core.security import create_access_token, hash_password
+from app.modules.identity.auth import service as auth_service
+from app.modules.identity.auth.tokens import create_access_token
+from app.modules.identity.manage_user import repository, service
+from app.modules.identity.manage_user.schemas import UserCreate, UserFilterQuery, UserUpdate
+from app.shared.utils import hash_password
 
 USER = {"id": 1, "email": "manager@example.com", "full_name": "Manager", "role": "Manager", "status": "Active"}
 
@@ -15,15 +18,28 @@ def client():
     with TestClient(app) as client:
         yield client
 
+@pytest.fixture
+def account_writer():
+    with (
+        patch("app.shared.database.transaction.get_connection"),
+        patch.object(repository, "get_user_by_email", return_value=None),
+        patch.object(repository, "insert_account", return_value=USER["id"]) as account,
+        patch.object(repository, "insert_profile") as profile,
+        patch.object(repository, "read_account", return_value=USER),
+    ):
+        yield account, profile
+
+
 @pytest.mark.parametrize("role,profile", [("Student", {"student_code": "SV1"}), ("Lecturer", {"lecturer_code": "GV1"}), ("Manager", {"manager_code": "QL1"})])
-def test_create_role_profile(role, profile):
+def test_create_role_profile(role, profile, account_writer):
     data = UserCreate(email="test@example.com", password="Password123", full_name="Test", role=role, profile=profile)
-    with patch.object(repository, "get_user_by_email", return_value=None), patch.object(repository, "create_user", return_value=USER) as create:
-        assert service.create_user(data) == USER
-        values, hashed = create.call_args.args
-        assert values["profile"] == profile
-        assert "password" not in values
-        assert hashed != data.password
+    account, profile_insert = account_writer
+    assert service.create_user(data) == USER
+    cursor, values, hashed = account.call_args.args
+    profile_insert.assert_called_once_with(cursor, USER["id"], role, profile)
+    assert "password" not in values
+    assert hashed != data.password
+
 
 @pytest.mark.parametrize("profile", [{}, {"manager_code": "X"}, {"student_code": None}, {"student_code": "  "}])
 def test_invalid_student_profile(profile):
@@ -51,7 +67,7 @@ def test_profile_patch_wrong_role():
 def test_inactive_login():
     with patch.object(repository, "get_user_by_email", return_value={**USER, "status": "Locked", "password_hash": hash_password("Password123")}):
         with pytest.raises(service.IdentityError) as error:
-            service.authenticate_user(USER["email"], "Password123")
+            auth_service.authenticate_user(USER["email"], "Password123")
         assert error.value.code == "ACCOUNT_SUSPENDED"
 
 @pytest.mark.parametrize("path", ["/api/v1/auth/me", "/api/v1/manager/users", "/api/v1/users"])
@@ -74,7 +90,7 @@ def test_login_and_me_no_hash(client):
         assert response.json()["user"]["id"] == 1
 
 def test_missing_user(client):
-    from app.modules.identity.dependencies import get_current_user
+    from app.modules.identity.auth.dependencies import get_current_user
     app.dependency_overrides[get_current_user] = lambda: USER
     try:
         with patch.object(repository, "get_user_by_id", return_value=None):
@@ -103,9 +119,12 @@ def test_profile_insert_failure_rolls_back():
     cursor = connection.cursor.return_value
     cursor.fetchone.return_value = (42,)
     cursor.execute.side_effect = [cursor, RuntimeError("profile failure")]
-    with patch("app.database.transaction.get_connection", return_value=connection):
+    payload = UserCreate(email=USER["email"], password="Password123", full_name=USER["full_name"],
+                         role="Manager", profile={"manager_code": "M1"})
+    with patch("app.shared.database.transaction.get_connection", return_value=connection), \
+            patch.object(repository, "get_user_by_email", return_value=None):
         with pytest.raises(RuntimeError):
-            repository.create_user({**USER, "profile": {"manager_code": "M1"}}, "hashed")
+            service.create_user(payload)
     connection.rollback.assert_called_once()
     connection.commit.assert_not_called()
     cursor.close.assert_called_once()
@@ -118,19 +137,18 @@ def test_openapi_registration():
 
 
 def test_unsupported_hash_is_controlled():
-    from app.core.exceptions import AuthError
+    from app.modules.identity.exceptions import AuthError
     with patch.object(repository, "get_user_by_email", return_value={**USER, "password_hash": "unsupported"}):
         with pytest.raises(AuthError):
-            service.authenticate_user(USER["email"], "Password123")
+            auth_service.authenticate_user(USER["email"], "Password123")
 
 
-def test_create_api(client):
-    from app.modules.identity.dependencies import get_current_user
+def test_create_api(client, account_writer):
+    from app.modules.identity.auth.dependencies import get_current_user
     app.dependency_overrides[get_current_user] = lambda: USER
     try:
-        with patch.object(repository, "get_user_by_email", return_value=None), patch.object(repository, "create_user", return_value=USER):
-            response = client.post("/api/v1/manager/users", json={"email": "test@example.com", "password": "Password123", "full_name": "Test", "role": "Manager", "profile": {"manager_code": "M1"}})
-            assert response.status_code == 201
-            assert "password" not in response.text
+        response = client.post("/api/v1/manager/users", json={"email": "test@example.com", "password": "Password123", "full_name": "Test", "role": "Manager", "profile": {"manager_code": "M1"}})
+        assert response.status_code == 201
+        assert "password" not in response.text
     finally:
         app.dependency_overrides.clear()

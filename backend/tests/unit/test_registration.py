@@ -1,15 +1,22 @@
 from datetime import datetime
+from importlib import import_module
+from types import SimpleNamespace
 from unittest.mock import MagicMock, create_autospec
 
+from fastapi.testclient import TestClient
 import pyodbc
 import pytest
-from fastapi.testclient import TestClient
 
-from app.core.security import create_access_token
 from app.main import app
-from app.modules.identity import repository as identity_repository
+from app.modules.identity.auth.tokens import create_access_token
+from app.modules.identity.manage_user import repository as identity_repository
 from app.modules.registration import repository, service
+from app.modules.registration.confirmation import repository as confirmation_repository
+from app.modules.registration.course import repository as course_repository
 from app.modules.registration.schemas import RegistrationFilterQuery
+
+
+class_repository = import_module("app.modules.registration.class.repository")
 
 COURSES = "/api/v1/student/course-requests"
 CLASSES = "/api/v1/student/class-requests"
@@ -43,7 +50,7 @@ COURSE_PROGRESS = {
 @pytest.fixture
 def db(monkeypatch):
     connection = MagicMock()
-    monkeypatch.setattr("app.database.transaction.get_connection", lambda: connection)
+    monkeypatch.setattr("app.shared.database.transaction.get_connection", lambda: connection)
     return connection
 
 
@@ -56,8 +63,13 @@ def read_db(monkeypatch):
 
 @pytest.fixture
 def repo(db, read_db, monkeypatch):
-    mocked = create_autospec(repository)
-    monkeypatch.setattr(service, "repository", mocked)
+    mocked = SimpleNamespace()
+    for queries in (repository, course_repository, class_repository, confirmation_repository):
+        for name, query in vars(queries).items():
+            if getattr(query, "__module__", None) == queries.__name__:
+                stub = create_autospec(query)
+                monkeypatch.setattr(queries, name, stub)
+                setattr(mocked, name, stub)
     mocked.get_account.return_value = STUDENT
     mocked.get_student_profile.return_value = {"student_code": "S101", "conflicting_profile": False}
     mocked.course_request_exists.return_value = False
@@ -308,8 +320,8 @@ def test_term_lock_is_scoped_and_idempotent(client, repo, db):
 def test_term_lock_read_and_write_sql_use_same_student_and_term():
     cursor = MagicMock()
     cursor.fetchall.return_value = []
-    repository.get_selected_course_requests(cursor, 101, 3)
-    repository.lock_selected_course_requests(cursor, 101, 3)
+    confirmation_repository.get_selected_course_requests(cursor, 101, 3)
+    confirmation_repository.lock_selected_course_requests(cursor, 101, 3)
     for call in cursor.execute.call_args_list:
         sql, student_id, term_id = call.args
         assert (student_id, term_id) == (101, 3)

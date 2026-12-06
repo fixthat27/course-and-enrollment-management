@@ -1,0 +1,93 @@
+from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+
+from app.modules.identity.schemas import InputModel
+from app.modules.identity.validations import validate_patch, validate_profile
+
+
+Role = Literal["Student", "Lecturer", "Manager"]
+
+
+AccountStatus = Literal["Active", "Inactive", "Locked", "Suspended"]
+
+
+class Profile(InputModel):
+    """Role-specific fields submitted when creating or editing an account profile."""
+
+    student_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
+    lecturer_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
+    manager_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
+    department_id: int | None = Field(None, gt=0)
+    admission_year: int | None = Field(None, ge=1956)
+    status: Literal["Undergraduate", "Graduate", "Postgraduate"] | None = None
+
+
+class UserCreate(InputModel):
+    """Manager request to create an account and its matching role profile together."""
+
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=1, max_length=150, pattern=r"\S")
+    dob: date | None = None
+    gender: Literal["Male", "Female", "Other"] | None = None
+    role: Role = "Student"
+    status: AccountStatus = "Active"
+    profile: Profile
+
+    validate_profile = model_validator(mode="after")(validate_profile)
+
+
+class UserUpdate(InputModel):
+    """Manager PATCH request carrying only the account and profile fields to change."""
+
+    full_name: str | None = Field(None, min_length=1, max_length=150, pattern=r"\S")
+    dob: date | None = None
+    gender: Literal["Male", "Female", "Other"] | None = None
+    status: AccountStatus | None = None
+    profile: Profile | None = None
+
+    validate_patch = model_validator(mode="after")(validate_patch)
+
+
+class UserResponse(BaseModel):
+    """Public account projection for login, current-user, and Manager reads."""
+
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    email: str
+    full_name: str
+    dob: date | None = None
+    gender: str | None = None
+    role: str
+    status: str
+    profile: dict | None = None
+    profile_code: str | None = None
+    department_id: int | None = None
+
+
+class UserFilterQuery(InputModel):
+    """Manager account search filters and pagination bounds."""
+
+    role: Role | None = None
+    status: AccountStatus | None = None
+    q: str | None = Field(None, min_length=1, max_length=150, pattern=r"\S")
+    department_id: int | None = Field(None, gt=0)
+    limit: int = Field(20, ge=1, le=100)
+    offset: int = Field(0, ge=0)
+
+
+class UserListResponse(BaseModel):
+    """Page of matching accounts returned by Manager search."""
+
+    items: list[UserResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+UserRegister = UserCreate
+
+
+UserUpdateRequest = UserUpdate

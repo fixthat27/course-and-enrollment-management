@@ -10,19 +10,11 @@ schema differences in specification 1.2.
 
 ## Workflow implementation
 
-1. `schemas.py`: DTOs for login, create/update account and role profile, filters,
-   paginated results. Reject extra fields, invalid roles, null required fields,
-   profile fields belonging to another role. PATCH distinguishes omitted/null.
-2. `repository.py`: parameterized T-SQL email lookup, account/profile/department
-   lookup, filtered search by name/email/profile code, role/status/department,
-   COUNT plus stable OFFSET/FETCH pagination. All resources close on failure.
-   Account/profile writes share one transaction and roll back together.
-3. `service.py`: credential/status checks, date boundaries matching DDL,
-   profile/role checks, duplicate and constraint error translation.
-4. `router.py`, `dependencies.py`: active-account authentication, Manager RBAC,
-   response validation, identity error envelope. No SQL in routes.
-5. `__init__.py`, `app/api.py`: export/register identity once; existing main.py
-   already includes the central API router.
+1. `auth/schemas.py` and `manage_user/schemas.py` define login, account, profile and search DTOs. `identity/validations.py` checks role-specific fields, dates and PATCH semantics.
+2. `manage_user/repository.py` executes parameterized account/profile queries and stable ID-ordered pagination. The account service passes its transaction cursor through both account and profile writes.
+3. `auth/service.py` verifies credentials, signs login tokens and resolves active accounts. `manage_user/service.py` handles Manager use cases and translates constraint errors.
+4. `auth/dependencies.py` resolves bearer identity and role requirements. Both routers use the identity HTTP error adapter.
+5. `app/api.py` registers the auth, Manager and legacy user routers under `/api/v1`.
 6. `tests/unit/test_identity*.py`: service, API, schema, resource cleanup and
    rollback tests. Mock tests do not establish SQL Server transaction behavior.
 
