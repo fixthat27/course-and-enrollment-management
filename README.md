@@ -158,11 +158,28 @@ Response:
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/courses` | List all courses |
+| GET | `/api/v1/courses` | List courses in ID order. Combine optional `q` (literal code/title substring), `department_id`, and `lecturer_id` filters. |
 | GET | `/api/v1/courses/{course_id}` | Get a course by ID |
 | POST | `/api/v1/courses` | Create a new course |
 | PATCH | `/api/v1/courses/{course_id}` | Partially update a course |
 | DELETE | `/api/v1/courses/{course_id}` | Delete a course |
+
+The courses router also serves the following resources under `/api/v1/courses`.
+
+| Resource | Collection | By ID |
+| --- | --- | --- |
+| `/offerings` | POST | GET, PATCH, DELETE |
+| `/classes` | POST | GET, PATCH, DELETE |
+| `/lecturer-participations` | POST | GET, PATCH, DELETE |
+| `/terms` | | GET |
+
+`GET /api/v1/courses?lecturer_id=4` returns every course linked to lecturer 4 through participation, across terms and including courses with no class assigned to that lecturer. The response is the existing JSON array of courses.
+
+To register several courses for one lecturer, POST their full name in `lecturer` and two parallel arrays, `course_id` (string IDs) and `course_name` (matching catalog titles). Each pair creates one row in `dbo.LecturersCourseParticipations`. The command requires one identifiable active lecturer and rolls back the entire batch on a conflict. The response lists the submitted courses in order and returns the first pair's ID. GET, PATCH and DELETE by participation ID each address one pair. A class assignment protects its lecturer-course pair from replacement or deletion.
+
+Class requests use `course_offering_id`, a lecturer name, an English weekday and `HH:mm` times. The module resolves the lecturer to an eligible account and stores `offering_id`, `lecturer_id` and a weekday from 1 (Monday) to 7 (Sunday). API class statuses `Active` and `Inactive` correspond to SQL `Open` and `Closed`. Other stored class statuses are returned as stored. Capacity reductions are allowed when the new capacity covers all linked enrollment rows. Smaller reductions need a team decision on which enrollment statuses occupy seats.
+
+These endpoints follow the checked-in SQL Server DDL and existing HTTP payloads. Course-route authentication and Manager authorization are pending a separate change.
 
 `POST /api/v1/courses` request body:
 
