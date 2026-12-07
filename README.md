@@ -2,6 +2,8 @@
 
 FastAPI backend for managing courses and user enrollment with SQL Server persistence.
 
+The academic portal uses plain HTML, CSS, JavaScript and Bootstrap 5.3.3. FastAPI serves it from the same origin at `/ui/`.
+
 ## Features
 
 - User management (CRUD): list, get, create, update users
@@ -39,6 +41,7 @@ backend/
 database/
 ├── script/
 └── tests/
+frontend/                 # Role-based portal and local Bootstrap CSS
 ```
 
 The [backend skill](docs/skills/course-enrollment-audit/SKILL.md) describes layer responsibilities and documentation standards. The [refactor map](docs/BACKEND_REFACTOR_MAP.md) lists the old and new locations of backend symbols.
@@ -84,6 +87,32 @@ uvicorn app.main:app --reload
 ```
 
 The API is available at `http://localhost:8000`. Swagger UI at `/docs`.
+
+### Open the portal and demo FR-13
+
+Start Uvicorn and open the [academic portal](http://localhost:8000/ui/). FastAPI serves Bootstrap locally for offline demos. The UI calls `/api/v1`, stores the bearer token in the tab's `sessionStorage`, and checks `GET /auth/me` after login and on reload. Signing out clears the tab's session.
+
+1. **Student** — Browse **Course catalog** and filter **Course offerings** by *Term code*. Use *Term ID* to filter **Course requests** and **Class requests**. In **Record lookup**, enter a class ID and optionally the expected offering ID from the course request. Look up a term by ID to see its academic year and semester. **History and grades** shows official enrollments. Look up an enrollment's class ID for its weekday, time and room.
+2. **Lecturer** — Open **Class roster** and filter by class ID to see enrolled students and grades in the classes assigned to you.
+3. **Manager** — Open **Accounts** to search by name, email, profile code, role or status. Use **Create account** to select a role and enter its profile code. Use **View / Edit** to update an account. PATCH sends only changed fields. Clearing the date of birth, gender, department ID or admission year sends `null`. Managers can also browse enrollments and catalog data, and look up classes, terms and lecturer participation by ID. The catalog, offering and lookup screens include draft forms for courses, offerings, terms and lecturer participation. Each form explains why saving is disabled. Leaving the form discards its draft.
+
+For the two-stage registration demo, use a dedicated test database and a fresh Student account. Prepare two open classes for the same offering to demonstrate switching classes. The seed provides one class per offering. The Student UI supports queries only. To demonstrate writes, call `POST /auth/login` and enter that student's token through **Authorize** in [Swagger UI](http://localhost:8000/docs).
+
+| API step (relative to `/api/v1`) | What to verify |
+| --- | --- |
+| POST `/student/course-requests` with `offering_id`, then POST `/student/course-requests/lock` with `term_id` | Check `locked_count`. Refresh the requests screen to see the selected requests for that term marked `Locked`. |
+| POST `/student/class-requests` with `course_request_id` and `class_id`, then PATCH `/student/class-requests/{id}` with the other class ID | Check the new class in the UI. A class from another offering returns `409 CLASS_OFFERING_MISMATCH`. |
+| Confirm the class ID and POST `/student/class-requests/{id}/lock` | Check both `class_request` and `enrollment`, then open **History and grades**. After `409 CLASS_FULL`, use PATCH to choose another class while the request is still Selected. |
+| Sign in as the assigned Lecturer | Filter **Class roster** by class ID to verify the enrollment. |
+
+### Current API coverage
+
+| Screen in specification 1.2 | Available routes and limitations |
+| --- | --- |
+| Catalog and offerings (§6.4, §6.9) | `GET /courses` and `GET /courses/offerings` return arrays. Offerings include `term` (a display code), `class_count` and `course_name`. They omit `course_id`, `term_id`, `department_id`, `academic_year` and `semester`. Filters that require a term ID use the database ID. |
+| Classes, terms and schedules (§6.2, §6.4) | `GET /courses/classes/{class_id}` returns the offering ID, schedule, room and capacity. `GET /courses/terms/{term_id}` returns the academic year and semester. Class lists by offering, term lists, student schedules and remaining seat counts are unavailable. |
+| Requests, history and roster (§6.5–6.9) | Both request lists return `{items,total,limit,offset}`. History uses `GET /student-enrollments/me` and the roster uses `GET /student-enrollments`. Both return arrays with limit/offset pagination. The UI displays `Verified` as **Enrolled**, null scores as **Not graded yet**, and zero as **0**. Grade entry and completion endpoints are unavailable. |
+| Management and reports (§6.2, §6.7–6.9) | `/manager/users` enforces the Manager role for GET, POST and PATCH. Write routes under `/courses` for courses, offerings, classes and lecturer participation lack Manager checks. Terms only support lookup. Manager-protected class assignment, department lists, and demand, capacity and workload reports are unavailable. |
 
 ### Tests
 
