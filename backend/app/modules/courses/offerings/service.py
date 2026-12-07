@@ -6,14 +6,19 @@ from app.shared.exceptions import CommandError, integrity_errors
 from app.shared.validations import validated_payload
 
 
-def list_course_offerings() -> list[dict]:
-    """List course offerings across terms, including closed offerings."""
-    return repository.get_all_course_offerings()
+def get_offerings(
+    course_code: str | None = None,
+    course_title: str | None = None,
+    department_name: str | None = None,
+    term: str | None = None,
+) -> list[dict]:
+    """List offering details across terms, optionally filtered by catalog fields and term code."""
+    return repository.get_offerings(course_code, course_title, department_name, term)
 
 
 def list_offerings_by_term(term_id: int, course_id: int | None = None) -> list[dict]:
     """Read a term's offerings and class counts, optionally for a single course."""
-    return repository.get_offerings_by_term(term_id, course_id)
+    return repository.get_offerings_by_term(term_id, course_id=course_id)
 
 
 def get_course_offering(course_offering_id: int) -> dict | None:

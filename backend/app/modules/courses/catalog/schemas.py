@@ -14,7 +14,7 @@ class CourseBase(BaseModel):
 
     course_code: CourseCode
     title: Title
-    department_name: str
+    department_id: int
     description: Description | None = None
     credits: Credits
     status: CourseStatus = "Active"
@@ -31,7 +31,7 @@ class CourseUpdate(PatchModel):
 
     course_code: CourseCode | None = None
     title: Title | None = None
-    department_name: str | None = None
+    department_id: int | None = None
     description: Description | None = None
     credits: Credits | None = None
     status: CourseStatus | None = None

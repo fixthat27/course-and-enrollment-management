@@ -4,54 +4,73 @@ from app.shared.database.rows import fetch_one_dict
 from app.shared.repository import delete_row, fetch_all, fetch_one, update_row
 
 
-_OFFERING_SELECT = """SELECT id, course_id, term_id, status FROM dbo.CourseOfferings"""
+_OFFERING_SELECT = """
+    SELECT o.id, c.course_code, c.title AS course_name, c.description,
+           c.credits, d.name AS department_name, c.status AS course_status,
+           t.academic_year * 10 + t.semester AS term,
+           o.status, (SELECT COUNT(*) FROM dbo.CourseClasses AS cl
+                      WHERE cl.offering_id = o.id) AS class_count
+    FROM dbo.CourseOfferings AS o
+    JOIN dbo.Courses AS c ON c.id = o.course_id
+    JOIN dbo.Departments AS d ON d.id = c.department_id
+    JOIN dbo.Terms AS t ON t.id = o.term_id
+"""
 
 
-def get_all_course_offerings() -> list[dict]:
-    """Join offerings to their catalog entries and academic terms.
+def get_offerings(
+    course_code: str | None = None,
+    course_title: str | None = None,
+    department_name: str | None = None,
+    term: int | None = None,
+) -> list[dict]:
+    """Find offerings matching every supplied case-insensitive LIKE fragment.
 
     Args:
-        None.
+        course_code: Part of the catalog code.
+        course_title: Part of the catalog title.
+        department_name: Part of the managing department name.
+        term: Part of the displayed year and semester code, such as 20261.
 
     Returns:
-        Rows with course code, title, encoded term and status in offering ID order.
+        Matching offering details in offering ID order.
     """
-    return fetch_all("""
-        SELECT
-            co.id,
-            c.course_code,
-            c.title AS course_name,
-            t.academic_year * 10 + t.semester AS term,
-            co.status
-        FROM CourseOfferings co
-            JOIN Courses c ON co.course_id = c.id
-            JOIN Terms t ON co.term_id = t.id
-        ORDER BY co.id"""
-    )
+    conditions = []
+    params = []
+    for column, value in (
+        ("c.course_code", course_code),
+        ("c.title", course_title),
+        ("d.name", department_name),
+    ):
+        if value is not None:
+            conditions.append(f"LOWER({column}) LIKE LOWER(?)")
+            params.append(f"%{value}%")
+    if term is not None:
+        conditions.append("t.academic_year * 10 + t.semester LIKE ?")
+        params.append(f"%{term}%")
+    where = " WHERE " + " AND ".join(conditions) if conditions else ""
+    return fetch_all(_OFFERING_SELECT + where + " ORDER BY o.id", *params)
 
 
-def get_offerings_by_term(term: int, course_name: str | None = None) -> list[dict]:
+def get_offerings_by_term(term: int, course_name: str | None = None, *, course_id: int | None = None) -> list[dict]:
     """Count each offering's classes in one term, including empty offerings.
 
     Args:
         term: Term primary key.
         course_name: Optional exact course code used by the existing query.
+        course_id: Optional catalog primary key.
 
     Returns:
         Rows ordered by course code and offering ID.
     """
-    course_filter = "AND c.course_code = ?" if course_name is not None else ""
-    params = (term, course_name) if course_name is not None else (term,)
-    return fetch_all(f"""
-        SELECT o.id, o.course_id, c.course_code, c.title, c.credits, o.term_id, o.status,
-               COUNT(cl.id) AS class_count
-        FROM dbo.CourseOfferings AS o
-        JOIN dbo.Courses AS c ON c.id = o.course_id
-        LEFT JOIN dbo.CourseClasses AS cl ON cl.offering_id = o.id
-        WHERE o.term_id = ? {course_filter}
-        GROUP BY o.id, o.course_id, c.course_code, c.title, c.credits, o.term_id, o.status
-        ORDER BY c.course_code, o.id
-    """, *params)
+    where = " WHERE o.term_id = ?"
+    params = [term]
+    if course_name is not None:
+        where += " AND c.course_code = ?"
+        params.append(course_name)
+    if course_id is not None:
+        where += " AND o.course_id = ?"
+        params.append(course_id)
+    return fetch_all(_OFFERING_SELECT + where + " ORDER BY c.course_code, o.id", *params)
 
 
 def get_course_offering_by_id(offering_id: int) -> dict | None:
@@ -63,7 +82,7 @@ def get_course_offering_by_id(offering_id: int) -> dict | None:
     Returns:
         The offering row, or None.
     """
-    return fetch_one(_OFFERING_SELECT + " WHERE id = ?", offering_id)
+    return fetch_one(_OFFERING_SELECT + " WHERE o.id = ?", offering_id)
 
 
 def delete_course_offering(offering_id: int) -> bool:
@@ -93,6 +112,22 @@ def get_course_status(cursor, course_id):
     ).fetchone()
 
 
+def _read_written_offering(cursor, offering_id: int) -> dict:
+    """Read the full offering before the write transaction commits.
+
+    Args:
+        cursor: Cursor that inserted or updated the offering.
+        offering_id: Primary key of the written record.
+
+    Returns:
+        Offering details including the current class count.
+    """
+    offering = fetch_one_dict(cursor.execute(_OFFERING_SELECT + " WHERE o.id = ?", offering_id))
+    if offering is None:
+        raise RuntimeError("Written offering could not be read")
+    return offering
+
+
 def insert_offering(cursor, offering_data):
     """Insert an offering for the supplied course and term.
 
@@ -101,13 +136,14 @@ def insert_offering(cursor, offering_data):
         offering_data: Course ID, term ID and optional offering status.
 
     Returns:
-        The inserted ID, course ID, term ID and status.
+        The inserted offering with course details, term and class count.
     """
-    return fetch_one_dict(cursor.execute("""
+    cursor.execute("""
         INSERT INTO dbo.CourseOfferings (course_id, term_id, status)
-        OUTPUT INSERTED.id, INSERTED.course_id, INSERTED.term_id, INSERTED.status
+        OUTPUT INSERTED.id
         VALUES (?, ?, ?)
-    """, offering_data["course_id"], offering_data["term_id"], offering_data.get("status", "Open")))
+    """, offering_data["course_id"], offering_data["term_id"], offering_data.get("status", "Open"))
+    return _read_written_offering(cursor, cursor.fetchval())
 
 
 def lock_offering(cursor, offering_id):
@@ -156,4 +192,7 @@ def patch_offering(cursor, offering_id, changes):
     Returns:
         The updated offering row, or None.
     """
-    return update_row(cursor, "CourseOfferings", ("course_id", "term_id", "status"), offering_id, changes)
+    updated = update_row(cursor, "CourseOfferings", ("course_id", "term_id", "status"), offering_id, changes)
+    if updated is None:
+        return None
+    return _read_written_offering(cursor, offering_id)

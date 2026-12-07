@@ -25,9 +25,14 @@ def test_create_course_duplicate_code():
         credits=3,
         department_id=1,
     )
-    with patch.object(catalog_repository, "get_course_by_code", return_value={"id": 1, "course_code": "IT3011"}):
+    with (
+        patch.object(catalog_repository, "get_course_by_code", return_value={"id": 1}) as lookup,
+        patch.object(catalog_repository, "create_course") as insert,
+    ):
         with pytest.raises(ValueError, match="Course code 'IT3011' already exists"):
             catalog_service.create_course(payload)
+    lookup.assert_called_once_with("IT3011")
+    insert.assert_not_called()
 
 
 def test_course_validation_credits():
@@ -65,16 +70,22 @@ def test_class_validation_matches_sql_schedule_and_capacity(changes):
 
 
 def test_catalog_endpoint_combines_filters_without_changing_response_shape():
+    filters = {
+        "course_code": "IT30",
+        "course_title": "Database",
+        "department_name": "Computer Science",
+        "lecturer_name": "Nguyễn Văn An",
+    }
     with patch.object(catalog_repository, "get_all_courses", return_value=[]) as query:
-        response = TestClient(app).get("/api/v1/courses", params={"q": "_", "department_id": 2, "lecturer_id": 7})
+        response = TestClient(app).get("/api/v1/courses", params=filters)
     assert response.status_code == 200
     assert response.json() == []
-    query.assert_called_once_with("_", 2, 7)
+    query.assert_called_once_with("IT30", "Database", "Computer Science", "Nguyễn Văn An")
 
 
-def test_invalid_lecturer_filter_is_rejected_before_query():
+def test_lecturer_name_over_max_length_is_rejected_before_query():
     with patch.object(catalog_repository, "get_all_courses") as query:
-        response = TestClient(app).get("/api/v1/courses?lecturer_id=0")
+        response = TestClient(app).get("/api/v1/courses", params={"lecturer_name": "a" * 256})
     assert response.status_code == 422
     query.assert_not_called()
 
@@ -98,12 +109,26 @@ def test_course_feature_routes_have_distinct_tags():
 
 
 def test_offering_collection_reaches_the_offering_router():
-    with patch.object(offering_repository, "get_all_course_offerings", return_value=[]) as query:
-        response = TestClient(app).get("/api/v1/courses/offerings")
+    filters = {"course_code": "it", "course_title": "liệu", "department_name": "trường", "term": "26"}
+    with patch.object(offering_repository, "get_offerings", return_value=[]) as query:
+        response = TestClient(app).get("/api/v1/courses/offerings", params=filters)
 
     assert response.status_code == 200
     assert response.json() == []
-    query.assert_called_once_with()
+    query.assert_called_once_with("it", "liệu", "trường", "26")
+
+
+@pytest.mark.parametrize("method, payload", [
+    ("post", {"course_code": "IT3011", "course_name": "Cơ sở dữ liệu", "term": 20261}),
+    ("post", {"course_id": 1}),
+    ("post", {"course_id": "invalid", "term_id": 1}),
+    ("patch", {"term_id": None}),
+    ("patch", {"status": "Invalid"}),
+    ("patch", {"status": "Open", "class_count": 10}),
+])
+def test_invalid_offering_fields_return_422(method, payload):
+    path = "/api/v1/courses/offerings" if method == "post" else "/api/v1/courses/offerings/1"
+    assert TestClient(app).request(method, path, json=payload).status_code == 422
 
 
 def test_unknown_offering_is_distinct_from_an_empty_schedule():

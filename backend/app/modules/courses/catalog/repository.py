@@ -1,11 +1,11 @@
 """SQL Server queries for courses catalog."""
 
 from app.shared.database.rows import fetch_one_dict
-from app.shared.database.transaction import transaction
+from app.shared.database.transaction import transaction_cursor
 from app.shared.repository import delete_row, fetch_all, fetch_one, update_row
 
 
-_COURSE_FIELDS = ("course_code", "title", "description", "credits", "department_name", "status")
+_COURSE_FIELDS = ("course_code", "title", "description", "credits", "department_id", "status")
 _COURSE_SELECT = """
     SELECT
         c.id,
@@ -38,22 +38,24 @@ def get_all_courses(
     """
     conditions = []
     params = []
-    if course_code is not None:
-        conditions.append("c.course_code LIKE ?")
-        params.append(f"%{course_code}%")
-    if course_title is not None:
-        conditions.append("c.title LIKE ?")
-        params.append(f"%{course_title}%")
-    if department_name is not None:
-        conditions.append("d.name LIKE ?")
-        params.append(f"%{department_name}%")
+    for column, value in (
+        ("c.course_code", course_code),
+        ("c.title", course_title),
+        ("d.name", department_name),
+    ):
+        if value is not None:
+            conditions.append(f"LOWER({column}) LIKE LOWER(?)")
+            params.append(f"%{value}%")
     if lecturer_name is not None:
         conditions.append("""
             EXISTS (
                 SELECT 1
                     FROM dbo.LecturersCourseParticipations AS p
-                    WHERE p.course_id = c.id
-                        AND p.lecturer_id = ?
+                        JOIN dbo.Lecturers AS l ON p.lecturer_id = l.id
+                        JOIN dbo.Users AS u ON l.id = u.id
+                    WHERE c.id = p.course_id
+                        AND u.role = 'Lecturer'
+                        AND u.full_name = ?
             )"""
         )
         params.append(lecturer_name)
@@ -85,6 +87,35 @@ def get_course_by_id(course_id: int) -> dict | None:
     """
     return fetch_one(_COURSE_SELECT + " WHERE c.id = ?", course_id)
 
+
+def get_course_by_code(course_code: str) -> dict | None:
+    """Find a catalog entry by its unique course code.
+
+    Args:
+        course_code: Exact course code to look up.
+
+    Returns:
+        The catalog entry with its department name, or None.
+    """
+    return fetch_one(_COURSE_SELECT + " WHERE c.course_code = ?", course_code)
+
+
+def _read_written_course(cursor, course_id: int) -> dict:
+    """Read the course and its department before committing the write.
+
+    Args:
+        cursor: Cursor for the active write transaction.
+        course_id: ID of the inserted or updated course.
+
+    Returns:
+        The complete catalog response, including its department name.
+    """
+    course = fetch_one_dict(cursor.execute(_COURSE_SELECT + " WHERE c.id = ?", course_id))
+    if course is None:
+        raise RuntimeError("Written course could not be read")
+    return course
+
+
 def create_course(course_data: dict) -> dict:
     """Insert a catalog entry with its department reference.
 
@@ -92,18 +123,16 @@ def create_course(course_data: dict) -> dict:
         course_data: Course code, title, description, credits, department reference and status.
 
     Returns:
-        Inserted columns including the course ID and department ID.
+        The inserted catalog entry including its department name.
     """
-    with transaction() as connection:
-        cursor = connection.cursor()
+    with transaction_cursor() as cursor:
         cursor.execute("""
             INSERT INTO dbo.Courses (course_code, title, description, credits, department_id, status)
-            OUTPUT INSERTED.id, INSERTED.course_code, INSERTED.title, INSERTED.description,
-                   INSERTED.credits, INSERTED.department_id, INSERTED.status
+            OUTPUT INSERTED.id
             VALUES (?, ?, ?, ?, ?, ?)
         """, course_data["course_code"], course_data["title"], course_data.get("description"),
-            course_data["credits"], course_data.get("department_id", 1), course_data.get("status", "Active"))
-        return fetch_one_dict(cursor)
+            course_data["credits"], course_data["department_id"], course_data.get("status", "Active"))
+        return _read_written_course(cursor, cursor.fetchval())
 
 
 def update_course(course_id: int, changes: dict) -> dict | None:
@@ -114,10 +143,13 @@ def update_course(course_id: int, changes: dict) -> dict | None:
         changes: Only the PATCH fields supplied by the caller.
 
     Returns:
-        Updated columns from OUTPUT, or None.
+        The updated catalog entry including its department name, or None if the ID is missing.
     """
-    with transaction() as connection:
-        return update_row(connection.cursor(), "Courses", _COURSE_FIELDS, course_id, changes)
+    with transaction_cursor() as cursor:
+        updated = update_row(cursor, "Courses", _COURSE_FIELDS, course_id, changes)
+        if updated is None:
+            return None
+        return _read_written_course(cursor, course_id)
 
 
 def delete_course(course_id: int) -> bool:

@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.shared.schemas import PatchModel
 
@@ -10,9 +10,10 @@ OfferingStatus = Literal["Open", "Closed"]
 class CourseOfferingBase(BaseModel):
     """Course and academic term fields accepted when opening an offering."""
 
-    course_code: str
-    course_name: str
-    term: int
+    model_config = ConfigDict(extra="forbid")
+
+    course_id: int
+    term_id: int
     status: OfferingStatus = "Open"
 
 
@@ -23,9 +24,10 @@ class CourseOfferingCreate(CourseOfferingBase):
 class CourseOfferingUpdate(PatchModel):
     """PATCH request to edit supplied course offering fields."""
 
-    course_code: str | None = None
-    course_name: str | None = None
-    term: int | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    course_id: int | None = None
+    term_id: int | None = None
     status: OfferingStatus | None = None
 
 
@@ -37,5 +39,10 @@ class CourseOfferingResponse(BaseModel):
     id: int
     course_code: str
     course_name: str
+    description: str | None
+    credits: int
+    department_name: str
+    course_status: str
     term: int
     status: str
+    class_count: int = Field(ge=0)

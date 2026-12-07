@@ -562,7 +562,7 @@ Các path trong bảng tương đối so với `/api/v1`. Core là phạm vi dem
 | GET | /departments | All | → danh sách khoa | Danh mục |
 | GET | /courses | All | q, department_id → catalog | Q02 |
 | GET | /terms | All | → học kỳ | Danh mục |
-| GET | /offerings | All | term_id, course_id? → offering | Q03 |
+| GET | /courses/offerings | All | course_code?, course_title?, department_name?, term? → danh sách offering | Q03 |
 | GET | /offerings/{offering_id}/classes | All | → lớp, lịch, giảng viên, chỗ còn | Q04, Q10 |
 | GET | /student/course-requests | Student | term_id → tiến độ đăng ký | Q07 |
 | POST | /student/course-requests | Student | offering_id → course request | BR-09 |
@@ -770,12 +770,14 @@ PATCH chỉ cập nhật trường gửi lên; null xóa điểm nháp, bỏ tr�
 
 Các endpoint list dùng envelope ở 6.1. Các field dưới đây là output tối thiểu cho mỗi item; ID và tên được lấy từ JOIN, không phải cột mới trong database.
 
+Riêng `GET /courses/offerings` giữ dạng mảng JSON hiện hành, sắp theo ID offering. GET chi tiết, POST và PATCH trả về một object có cùng các trường như mỗi phần tử trong mảng. `class_count` tính tất cả lớp của offering, kể cả lớp đã đóng, và bằng 0 với offering chưa có lớp.
+
 | Endpoint / nhóm | Output mỗi item | Điều kiện |
 | --- | --- | --- |
 | /departments | id, name, email | Danh mục |
 | /courses | id, course_code, title, description, credit, department_id, department_name, status | Catalog |
 | /terms | id, academic_year, semester | Danh mục |
-| /offerings | id, course_id, course_code, title, credit, term_id, status, class_count | Theo kỳ |
+| /courses/offerings | id, course_id, course_code, course_name, description, credits, department_id, department_name, course_status, term_id, academic_year, semester, term, status, class_count | Các bộ lọc kết hợp bằng AND. Mã, tên học phần và đơn vị tìm theo LIKE không phân biệt hoa thường. Kỳ tìm theo một phần mã năm học và học kỳ (ví dụ 20261). |
 | /student/course-requests | course_request_id, offering_id, course_code, title, status, selected_at, locked_at, class_request_id, class_request_status, class_id, enrollment_id, enrollment_status | Chỉ bản thân; field từ bảng con nullable |
 | /student/class-requests | id, course_request_id, class_id, class_code, status, selected_at, locked_at | Chỉ bản thân |
 | /student/enrollments, /student/history | enrollment_id, class_request_id, term_id, academic_year, semester, course_code, title, credit, class_code, status, progress_score, final_score, letter_grade, registered_at | registered_at lấy từ class request.locked_at |

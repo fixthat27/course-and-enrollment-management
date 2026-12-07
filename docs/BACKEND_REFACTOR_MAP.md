@@ -99,7 +99,6 @@ Giữ hợp đồng HTTP đang chạy theo quyết định của nhóm trong l�
 
 | Phạm vi | Mâu thuẫn và ảnh hưởng |
 | --- | --- |
-| Catalog DTO và bộ lọc | `CourseCreate` yêu cầu `department_name`. Các test dùng `department_id`, `q` và `lecturer_id`. Router hiện nhận `course_code`, `course_title`, `department_name`, `lecturer_name`. Truy vấn lọc giảng viên dùng giá trị tên để so với cột ID. |
-| Catalog ghi và tra cứu | Service tham chiếu `get_course_by_code`, `get_courses_by_department`, `get_course_by_lecturer` chưa có trong repository. Phép INSERT dùng `department_id` và PATCH liệt kê `department_name` dù cột lưu trữ là `department_id`. Các đường này cần thống nhất ánh xạ trước khi sửa. |
-| Offering | DTO và list dùng `course_code`, `course_name`, `term`. Lệnh tạo, cập nhật quan hệ và truy vấn chi tiết dùng `course_id`, `term_id`. Payload đúng OpenAPI vẫn có thể lỗi khi ghi hoặc đọc chi tiết. |
+| Catalog bộ lọc | Các test dùng `department_id`, `q` và `lecturer_id`. Router hiện nhận `course_code`, `course_title`, `department_name`, `lecturer_name`. |
+| Catalog tra cứu nội bộ | Service tham chiếu `get_courses_by_department` và `get_course_by_lecturer` chưa có trong repository. |
 | Participation và department | Participation hiện liên kết giảng viên với học phần. Department hiện được đọc qua JOIN. Cây thư mục dành chỗ cho nghiệp vụ khoa độc lập khi nhóm duyệt hợp đồng. |

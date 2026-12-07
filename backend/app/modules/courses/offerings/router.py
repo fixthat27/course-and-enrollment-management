@@ -1,4 +1,6 @@
-from fastapi import APIRouter, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, status
 
 from . import service
 from .schemas import CourseOfferingCreate, CourseOfferingResponse, CourseOfferingUpdate
@@ -7,10 +9,17 @@ from app.shared.http import command_errors, require_found
 
 router = APIRouter(prefix="/courses/offerings", tags=["Course Offerings"])
 
+
 @router.get("", response_model=list[CourseOfferingResponse])
-def list_course_offerings():
-    """Read all course offerings across terms, including closed offerings."""
-    return service.list_course_offerings()
+def get_offerings(
+    course_code: Annotated[str | None, Query(max_length=255)] = None,
+    course_title: Annotated[str | None, Query(max_length=255)] = None,
+    department_name: Annotated[str | None, Query(max_length=255)] = None,
+    term: Annotated[str | None, Query(max_length=255, description="Part of the term code, e.g. 20261")] = None,
+):
+    """Search offering details by course, department and term, including closed offerings."""
+    return service.get_offerings(course_code, course_title, department_name, term)
+
 
 @router.get("/{course_offering_id}", response_model=CourseOfferingResponse)
 def get_course_offering(course_offering_id: int):

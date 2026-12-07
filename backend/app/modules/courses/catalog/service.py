@@ -46,13 +46,3 @@ def delete_course(course_id: int) -> bool:
     """Delete an unreferenced course, returning False for a missing ID."""
     with integrity_errors(deleting=True):
         return repository.delete_course(course_id)
-
-
-def get_courses_by_department(department_name: str) -> list[dict]:
-    """Find courses by department name, including inactive courses."""
-    return repository.get_courses_by_department(department_name)
-
-
-def get_course_by_lecturer(lecturer_name: str) -> list[dict]:
-    """Find courses through participation, independent of class assignments."""
-    return repository.get_course_by_lecturer(lecturer_name)
