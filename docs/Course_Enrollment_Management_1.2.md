@@ -60,7 +60,7 @@ Các điểm DDL khác ERD/bản 1.2 ban đầu. Mục 2–5 và 7 đã được
 | Trạng thái catalog | Courses Active/Retired; offering, lớp Open/Closed | Courses Active/Inactive; offering và lớp Open/Ongoing/Close/Closed | Chỉ `Active`/`Open` cho phép đăng ký mới |
 | Kiểu cột | `credit`, `course_code varchar(20)`, `academic_year varchar(9)` | `credits` 0–5, `course_code varchar(10)`, `academic_year INT`, `semester` 1–3 | Dùng tên/kiểu DDL |
 
-Các quy tắc ngữ nghĩa cho những giá trị DDL cho phép nhưng chưa có quy trình (Studying, Dropped, Ongoing, Close) vẫn là **Proposed**; không tự suy diễn chuyển trạng thái.
+Đã chốt ngày 2026-12-08: mọi enrollment, kể cả Dropped và Completed, đều chiếm chỗ (BR-15). Quy trình chuyển sang Studying/Dropped và ngữ nghĩa của offering/lớp Ongoing, Close vẫn là **Proposed**; không tự suy diễn chuyển trạng thái.
 
 ## 2. Vai trò, yêu cầu chức năng và quy tắc nghiệp vụ
 
@@ -104,7 +104,7 @@ Miền giá trị theo CHECK trong `03_constraints.sql`. Cột "Ý nghĩa" của
 | CourseClasses | Open, Ongoing, Close, Closed | Chỉ Open cho chọn/khóa lớp mới; các giá trị còn lại như trên |
 | StudentCourseRequests | Selected, Locked | Lựa chọn nháp (`locked_at` NULL) hoặc đã chốt học phần (`locked_at` bắt buộc) |
 | StudentClassRequests | Selected, Locked | Lựa chọn nháp (`locked_at` NULL) hoặc đã chốt lớp (`locked_at` bắt buộc) |
-| StudentEnrollments | Verified, Studying, Completed, Dropped | Verified = đăng ký chính thức vừa tạo khi khóa lớp; Completed = đã chốt đủ ba trường điểm; Studying, Dropped *(chưa có quy trình)* |
+| StudentEnrollments | Verified, Studying, Completed, Dropped | Verified = đăng ký chính thức vừa tạo khi khóa lớp; Completed = đã chốt đủ ba trường điểm; Studying, Dropped *(chưa có quy trình chuyển trạng thái)*; Dropped vẫn chiếm chỗ |
 
 Bỏ chọn một request `Selected` là xóa dòng, không có trạng thái Cancelled. Phiên bản demo không hỗ trợ hủy enrollment sau khi khóa; API không tạo `Dropped`. Nếu nhóm cần hủy sau khóa, phải thống nhất lại quy trình mở khóa, xử lý UNIQUE, giải phóng chỗ và bảo toàn lịch sử. Closed không xóa hoặc làm mất hiệu lực enrollment đã tồn tại. Suspended không tự xóa dữ liệu học tập.
 
@@ -135,7 +135,7 @@ Bỏ chọn một request `Selected` là xóa dòng, không có trạng thái Ca
 - **BR-12:** Chỉ tạo `StudentClassRequests` nếu course request thuộc Student đang đăng nhập và đã Locked. `class_id` phải trỏ đến lớp có cùng `offering_id` với course request. Mỗi lựa chọn học phần có tối đa một lựa chọn lớp tại một thời điểm. DDL **không** có UNIQUE trên `course_request_id` (chỉ có UNIQUE `(student_id, class_id)`), nên service phải khóa course request cha (`UPDLOCK, HOLDLOCK`) rồi kiểm tra không tồn tại class request khác trước khi INSERT. Cột dư `StudentClassRequests.student_id` phải bằng `StudentCourseRequests.student_id` của cha; dữ liệu lệch là lỗi toàn vẹn (500 DATA_INTEGRITY_ERROR), không tự sửa.
 - **BR-13:** Class request mới có trạng thái Selected. Trước khi khóa, Student có thể đổi class_id (cập nhật selected_at) hoặc xóa request. Kiểm tra lớp Open, offering Open, course Active và còn chỗ tại thời điểm chọn. Kiểm tra lúc chọn chỉ mang tính sơ bộ, không giữ chỗ.
 - **BR-14:** Khóa class request là thao tác xác nhận đăng ký. Trong một transaction: kiểm tra quyền, trạng thái course request, class request, quan hệ offering, trạng thái mở và sức chứa; cập nhật class request thành Locked và locked_at; tạo đúng một `StudentEnrollments(course_request_id, class_request_id)` với status Verified và điểm NULL, trong đó `course_request_id` là course request cha của class request. Nếu bất kỳ bước nào thất bại, rollback toàn bộ. Không cho sửa/xóa class request đã Locked. DDL chỉ có UNIQUE `(course_request_id, class_request_id)`, nên trước khi INSERT service phải kiểm tra không có enrollment nào khớp một trong hai khóa (`course_request_id = ? OR class_request_id = ?`).
-- **BR-15:** Enrollment chính thức được dùng để tính sĩ số, không dùng số class request Selected. Sĩ số hiện tính các enrollment Verified, Studying hoặc Completed; Completed không giải phóng chỗ. `remaining_seats = capacity - enrolled_count`. Không lưu enrolled_count dư thừa. **Chưa chốt (Proposed):** Dropped có giải phóng chỗ hay không. Trong lúc chờ, backend từ chối khóa lớp bằng 500 khi kết quả phụ thuộc vào cách đếm Dropped; báo cáo phải ghi rõ cách đếm đang dùng.
+- **BR-15:** Enrollment chính thức được dùng để tính sĩ số, không dùng số class request Selected. Sĩ số tính **mọi** enrollment của lớp (Verified, Studying, Completed, Dropped): Completed và Dropped đều không giải phóng chỗ (quyết định nhóm 2026-12-08). `remaining_seats = capacity - enrolled_count`. Không lưu enrolled_count dư thừa. Lớp đầy trả 409 CLASS_FULL.
 - **BR-16:** Không cho Manager giảm capacity xuống dưới số enrollment chính thức. Khi class đã có request, không chuyển lớp sang offering khác; khi offering đã có lớp/request, không đổi course hoặc term. Các thao tác thay đổi liên quan phải tuân thủ cùng cơ chế transaction như đăng ký.
 - **BR-17 (đề xuất):** Chặn trùng lịch trong cùng term khi khóa lớp: cùng day_of_week và `new.start_time < old.end_time AND old.start_time < new.end_time`; không coi hai ca nối tiếp là trùng. DDL bắt buộc lịch NOT NULL nên mọi lớp đã đủ thông tin lịch. Schema chỉ lưu một buổi/tuần cho mỗi lớp, không mô tả lịch nhiều buổi hoặc ngoại lệ theo ngày.
 
@@ -193,7 +193,7 @@ SQL Server cần serialize các thao tác ảnh hưởng sức chứa của cùn
 
 1. Khóa dòng Student (`UPDLOCK, HOLDLOCK`) nếu áp dụng kiểm tra trùng lịch giữa nhiều lớp; mọi thao tác khóa lớp của Student dùng cùng quy ước.
 2. Khóa và đọc lại course request, class request, course/offering và class cần kiểm tra. Dùng `UPDLOCK, HOLDLOCK` trên dòng `CourseClasses` để serialize đăng ký của cùng lớp; thống nhất thứ tự lấy khóa giữa các luồng cập nhật.
-3. Kiểm tra quyền, trạng thái và các điều kiện BR-12–BR-17. Tính sĩ số từ enrollment Verified/Studying/Completed qua `StudentClassRequests.class_id` sau khi đã lấy khóa lớp (Dropped xem BR-15).
+3. Kiểm tra quyền, trạng thái và các điều kiện BR-12–BR-17. Tính sĩ số từ mọi enrollment (kể cả Dropped) qua `StudentClassRequests.class_id` sau khi đã lấy khóa lớp.
 4. Nếu hết chỗ, rollback và trả 409 CLASS_FULL. Nếu hợp lệ, cập nhật class request và INSERT enrollment, sau đó commit.
 5. Mọi luồng sửa sức chứa hoặc làm thay đổi điều kiện đăng ký phải phối hợp khóa tương ứng; không cho client ghi thẳng vào bảng. Xử lý deadlock bằng rollback và retry giới hạn ở backend.
 
@@ -387,7 +387,7 @@ StudentEnrollments.class_request_id -> StudentClassRequests.id
 
 ## 5. Truy vấn SQL cho báo cáo và demo
 
-Ưu tiên các truy vấn phục vụ chức năng thực tế, đồng thời thể hiện đa dạng kỹ thuật SQL. Tất cả truy vấn lọc theo đúng term khi cần; ID trong SQL lấy từ tham số, không nối chuỗi từ input. Quy ước: đăng ký chính thức = enrollment Verified, Studying hoặc Completed (Dropped tách riêng cho tới khi BR-15 được chốt); nhu cầu đã chốt = course request Locked; lựa chọn lớp nháp = class request Selected.
+Ưu tiên các truy vấn phục vụ chức năng thực tế, đồng thời thể hiện đa dạng kỹ thuật SQL. Tất cả truy vấn lọc theo đúng term khi cần; ID trong SQL lấy từ tham số, không nối chuỗi từ input. Quy ước: sĩ số/chỗ đã dùng và số đăng ký đã chuyển đổi = mọi enrollment (kể cả Dropped, theo BR-15); đăng ký còn hiệu lực (lịch học, roster) = enrollment Verified, Studying hoặc Completed; nhu cầu đã chốt = course request Locked; lựa chọn lớp nháp = class request Selected.
 
 | ID | Bài toán / kết quả cần trả | Kỹ thuật SQL | Ưu tiên |
 | --- | --- | --- | --- |
@@ -479,12 +479,11 @@ FROM CourseClasses cl
 JOIN CourseOfferings o ON o.id = cl.offering_id
 LEFT JOIN StudentClassRequests xr ON xr.class_id = cl.id
 LEFT JOIN StudentEnrollments e ON e.class_request_id = xr.id
-    AND e.status IN ('Verified', 'Studying', 'Completed')
 WHERE o.term_id = @term_id
 GROUP BY cl.id, cl.class_code, cl.capacity;
 ```
 
-Dùng `COUNT(e.id)` thay vì `COUNT(*)`. Đặt điều kiện trạng thái enrollment trong ON để không làm mất lớp trống. Q11 có thể thêm `HAVING cl.capacity - COUNT(e.id) < @threshold`.
+Dùng `COUNT(e.id)` thay vì `COUNT(*)` để lớp trống có sĩ số 0. Mọi trạng thái enrollment đều chiếm chỗ (BR-15), nên không lọc status; nếu cần lọc theo trạng thái khác, đặt điều kiện trong ON để không làm mất lớp trống. Q11 có thể thêm `HAVING cl.capacity - COUNT(e.id) < @threshold`.
 
 **Q12 — Nhu cầu và tỷ lệ chuyển đổi theo offering**
 
@@ -501,7 +500,6 @@ JOIN Courses c ON c.id = o.course_id
 LEFT JOIN StudentCourseRequests cr ON cr.offering_id = o.id
 LEFT JOIN StudentClassRequests xr ON xr.course_request_id = cr.id
 LEFT JOIN StudentEnrollments e ON e.class_request_id = xr.id
-    AND e.status IN ('Verified', 'Studying', 'Completed')
 WHERE o.term_id = @term_id
 GROUP BY o.id, c.course_code, c.title;
 ```
@@ -941,7 +939,7 @@ Test đồng thời T14 phải dùng hai connection/session thực tế, không 
 | --- | --- |
 | Ảnh ERD không thể hiện đầy đủ UNIQUE ghép, DEFAULT, IDENTITY, CHECK | Đã chốt giữ DDL hiện hành (mục 1.5); ảnh ERD chỉ còn là thiết kế logic. |
 | DDL không có UNIQUE `StudentClassRequests.course_request_id` và `StudentEnrollments.class_request_id`; có cột dư `student_id`, `course_request_id` | Service khóa course request cha và kiểm tra trước khi ghi (BR-12, BR-14); Q25 phát hiện dữ liệu lệch. Nếu muốn DB tự bảo vệ, cần đề xuất thêm UNIQUE riêng và được duyệt. |
-| Ngữ nghĩa Studying, Dropped, Ongoing, Close chưa có quy trình; Dropped có giải phóng chỗ hay không chưa chốt | Giữ Proposed; API không tạo các giá trị này; khóa lớp trả 500 khi kết quả sĩ số phụ thuộc Dropped (BR-15). |
+| Quy trình chuyển sang Studying, Dropped và ngữ nghĩa Ongoing, Close chưa có | Giữ Proposed; API không tạo các giá trị này. Đã chốt Dropped vẫn chiếm chỗ (BR-15). |
 | Participation chưa xác định ai tạo và có duyệt hay không | Demo đề xuất Manager quản lý; bảng chỉ lưu quan hệ, không lưu trạng thái hoặc lịch sử phê duyệt. |
 | Hai giai đoạn không có cửa sổ đăng ký và trạng thái khóa cấp kỳ | Dùng Open/Closed và khóa từng request; nếu cần đóng giai đoạn độc lập thì phải bổ sung thiết kế. |
 | Chọn lớp có giữ chỗ hay không | Demo chọn không giữ chỗ, chỉ khóa lớp mới tạo enrollment; cần thống nhất với yêu cầu thực tế. |

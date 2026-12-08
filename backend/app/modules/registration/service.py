@@ -80,8 +80,7 @@ def owned_class_context(cursor, student_id, request_id):
 
 def check_class_availability(cursor, class_row):
     require_open_class(class_row)
-    occupied, dropped = repository.count_class_enrollments(cursor, class_row["id"])
-    validate_capacity(class_row, occupied, dropped)
+    validate_capacity(class_row, repository.count_class_enrollments(cursor, class_row["id"]))
 
 
 def parent_offering(cursor, course_request):
