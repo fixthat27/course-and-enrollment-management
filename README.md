@@ -220,7 +220,7 @@ Class requests use `course_offering_id`, a lecturer name, an English weekday and
 ## Known issues
 
 - **Course management permissions.** Write routes under `/api/v1/courses` currently lack authentication and a Manager role check. Restrict access to these routes before exposing the application to untrusted clients.
-- **Seeded registration progress.** Students 12, 13 and 15 have class requests whose parent course requests (6, 7 and 8) are still `Selected`. Reading their registration progress returns HTTP 500 with `DATA_INTEGRITY_ERROR`. For a registration demo, use a new Student and lock the course request before selecting a class.
+- **Seeded registration progress.** Every seeded course and class request is `Locked` and each class request has one enrollment. The seed has no draft requests and only one class per offering. Student 14, the only Student without requests, is `Suspended`. For a registration demo, create a new Student and a second class in the same offering.
 - **Offering contract.** Section 6.9 of the 1.2 specification also lists `course_id`, `department_id`, `term_id`, `academic_year` and `semester` as response fields. The running API exposes the fields documented above. Use `/openapi.json` for the current response schema.
 
 ## Environment variables
