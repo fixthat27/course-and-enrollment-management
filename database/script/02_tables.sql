@@ -166,7 +166,7 @@ CREATE TABLE dbo.StudentCourseRequests (
         CONSTRAINT FK_StudentCourseRequests_CourseOfferings FOREIGN KEY REFERENCES dbo.CourseOfferings(id),
     status VARCHAR(20) NOT NULL
         CONSTRAINT DF_StudentCourseRequests_Status DEFAULT 'Selected',
-    selected_at DATETIME2 NULL,
+    selected_at DATETIME2 NOT NULL,
     locked_at DATETIME2 NULL,
 
     CONSTRAINT UQ_StudentCourseRequests_Student_Offering
@@ -185,7 +185,7 @@ CREATE TABLE dbo.StudentClassRequests (
         CONSTRAINT FK_StudentClassRequests_CourseClasses FOREIGN KEY REFERENCES dbo.CourseClasses(id),
     status VARCHAR(20) NOT NULL
         CONSTRAINT DF_StudentClassRequests_Status DEFAULT 'Selected',
-    selected_at DATETIME2 NULL,
+    selected_at DATETIME2 NOT NULL,
     locked_at DATETIME2 NULL,
 
     CONSTRAINT UQ_StudentClassRequests_Student_Class
