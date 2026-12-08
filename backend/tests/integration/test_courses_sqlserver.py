@@ -307,7 +307,7 @@ def test_assignment_and_capacity_with_existing_enrollments(db):
         JOIN dbo.StudentClassRequests AS r ON r.id = e.class_request_id WHERE r.class_id = 1
     """).fetchval()
     assert count > 1
-    with pytest.raises(ValueError, match="Cannot verify this reduction"):
+    with pytest.raises(ValueError, match="Capacity cannot be lower"):
         class_service.update_course_class(1, {"capacity": count - 1})
     assert class_service.update_course_class(1, {"capacity": count})["capacity"] == count
 
