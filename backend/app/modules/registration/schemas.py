@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.shared.types import MAX_SQL_INT, QueryId, UtcDateTime
 
 
-RequestStatus = Literal["Selected", "Locked", "Cancelled"]
+RequestStatus = Literal["Selected", "Locked"]
 
 
 class RegistrationInput(BaseModel):
