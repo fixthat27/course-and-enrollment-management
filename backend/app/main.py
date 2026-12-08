@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 
 from app.api import api_router
 from app.shared.database.connection import check_connection
@@ -27,3 +30,4 @@ def health_check():
 
 
 app.include_router(api_router)
+app.mount("/ui", StaticFiles(directory=Path(__file__).resolve().parents[2] / "frontend", html=True), name="ui")
