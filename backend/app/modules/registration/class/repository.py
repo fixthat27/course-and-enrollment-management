@@ -2,6 +2,7 @@
 
 from app.modules.registration.repository import CLASS_OUTPUT
 from app.shared.database.rows import fetch_one_dict
+from app.shared.repository import fetch_all
 
 
 def insert_class_request(cursor, course_request_id, student_id, class_id):
@@ -59,3 +60,35 @@ def delete_class_request(cursor, request_id):
         WHERE id = ? AND status = 'Selected'
     """, request_id)
     return cursor.rowcount == 1
+
+
+def offering_class_page(offering_id, manager, limit, offset):
+    """Keep the total on empty pages and aggregate enrollments only for the requested classes."""
+    rows = fetch_all("""
+        WITH visible AS (
+            SELECT cl.id, cl.offering_id, cl.class_code, cl.lecturer_id, cl.room,
+                   cl.day_of_week, cl.start_time, cl.end_time, cl.capacity, cl.status
+            FROM dbo.CourseClasses cl
+            JOIN dbo.CourseOfferings o ON o.id = cl.offering_id
+            JOIN dbo.Courses c ON c.id = o.course_id
+            WHERE o.id = ? AND (? = 1 OR
+                (c.status = 'Active' AND o.status = 'Open' AND cl.status = 'Open'))
+        ), page_rows AS (
+            SELECT * FROM visible ORDER BY day_of_week, start_time, id
+            OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+        )
+        SELECT totals.total, p.*, u.full_name AS lecturer_name, seats.enrolled_count,
+               p.capacity - seats.enrolled_count AS remaining_seats
+        FROM (SELECT COUNT(*) AS total FROM visible) totals
+        LEFT JOIN page_rows p ON 1 = 1
+        LEFT JOIN dbo.Users u ON u.id = p.lecturer_id
+        CROSS APPLY (
+            SELECT COUNT(*) AS enrolled_count
+            FROM dbo.StudentClassRequests xr
+            JOIN dbo.StudentEnrollments e ON e.class_request_id = xr.id
+            WHERE xr.class_id = p.id AND e.status IN ('Verified', 'Studying', 'Completed')
+        ) seats
+        ORDER BY p.day_of_week, p.start_time, p.id
+    """, offering_id, int(manager), offset, limit)
+    return {"items": rows if rows[0]["id"] is not None else [],
+            "total": rows[0]["total"], "limit": limit, "offset": offset}

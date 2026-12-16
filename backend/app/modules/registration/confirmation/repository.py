@@ -106,3 +106,21 @@ def insert_enrollment(cursor, course_request_id, class_request_id):
         VALUES (?, ?, 'Verified', NULL, NULL, NULL)
     """, course_request_id, class_request_id)
     return fetch_one_dict(cursor)
+
+
+def has_schedule_conflict(cursor, student_id, term_id, target):
+    """Check BR-17 while the caller holds the student's write lock and target class lock."""
+    cursor.execute("""
+        SELECT TOP (1) cl.id
+        FROM dbo.StudentCourseRequests cr
+        JOIN dbo.StudentClassRequests xr ON xr.course_request_id = cr.id
+        JOIN dbo.StudentEnrollments e ON e.class_request_id = xr.id AND e.course_request_id = cr.id
+        JOIN dbo.CourseClasses cl WITH (HOLDLOCK)
+            ON cl.id = xr.class_id AND cl.offering_id = cr.offering_id
+        JOIN dbo.CourseOfferings o WITH (HOLDLOCK) ON o.id = cl.offering_id
+        WHERE cr.student_id = ? AND o.term_id = ?
+          AND e.status IN ('Verified', 'Studying', 'Completed')
+          AND cl.day_of_week = ?
+          AND cl.start_time < ? AND ? < cl.end_time
+    """, student_id, term_id, target["day_of_week"], target["end_time"], target["start_time"])
+    return cursor.fetchone() is not None

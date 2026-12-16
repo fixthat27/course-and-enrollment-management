@@ -14,7 +14,7 @@ from app.modules.registration.course.router import router as course_requests_rou
 
 # The requested package name "class" is a Python keyword.
 classes_router = import_module("app.modules.courses.class.router").router
-class_requests_router = import_module("app.modules.registration.class.router").router
+class_requests = import_module("app.modules.registration.class.router")
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth_router)
@@ -28,4 +28,5 @@ api_router.include_router(term_router)
 api_router.include_router(enrollment_router)
 api_router.include_router(course_requests_router)
 api_router.include_router(confirmation_router)
-api_router.include_router(class_requests_router)
+api_router.include_router(class_requests.router)
+api_router.include_router(class_requests.schedule_router)

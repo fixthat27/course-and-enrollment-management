@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, time
 from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import MagicMock, create_autospec
@@ -31,7 +31,10 @@ CLASS = {
     "status": "Selected", "selected_at": UTC_TIME, "locked_at": None, "has_sibling": False,
 }
 OFFERING = {"id": 21, "term_id": 3, "course_status": "Active", "offering_status": "Open"}
-CLASS_ROW = {"id": 301, "offering_id": 21, "status": "Open", "capacity": 6}
+CLASS_ROW = {
+    "id": 301, "offering_id": 21, "status": "Open", "capacity": 6,
+    "day_of_week": 2, "start_time": time(7), "end_time": time(9),
+}
 ENROLLMENT = {
     "id": 701, "course_request_id": 501, "class_request_id": 601, "status": "Verified",
     "progress_score": None, "final_score": None, "letter_grade": None,
@@ -79,6 +82,7 @@ def repo(db, read_db, monkeypatch):
     mocked.insert_course_request.return_value = COURSE
     mocked.get_course_request_for_class.return_value = COURSE
     mocked.get_class_request.return_value = CLASS
+    mocked.has_schedule_conflict.return_value = False
     mocked.get_class.return_value = CLASS_ROW
     mocked.get_enrollments_for_requests.return_value = []
     mocked.count_class_enrollments.return_value = (3, 0)
@@ -451,6 +455,7 @@ def test_class_lock_and_retry_share_one_transaction_each(client, repo, db):
     repeated = client.post(f"{CLASSES}/601/lock")
     assert repeated.status_code == 200
     assert repeated.json() == response.json()
+    repo.has_schedule_conflict.assert_called_once_with(db.cursor.return_value, 101, 3, CLASS_ROW)
     repo.lock_class_request.assert_called_once()
     repo.insert_enrollment.assert_called_once()
     db.commit.assert_called_once()
@@ -528,9 +533,10 @@ def test_invalid_input(client, repo, method, path, payload):
     repo.get_account.assert_not_called()
 
 
-def test_all_nine_operations_are_in_openapi_with_bearer_auth(client):
+def test_registration_operations_are_in_openapi_with_bearer_auth(client):
     paths = client.get("/openapi.json").json()["paths"]
     expected = {
+        "/api/v1/offerings/{offering_id}/classes": {"get"},
         COURSES: {"get", "post"}, f"{COURSES}/{{id}}": {"delete"}, f"{COURSES}/lock": {"post"},
         CLASSES: {"get", "post"}, f"{CLASSES}/{{id}}": {"patch", "delete"}, f"{CLASSES}/{{id}}/lock": {"post"},
     }
@@ -539,3 +545,96 @@ def test_all_nine_operations_are_in_openapi_with_bearer_auth(client):
         for method in methods:
             assert paths[path][method]["security"] == [{"HTTPBearer": []}]
     assert "requestBody" not in paths[f"{CLASSES}/{{id}}/lock"]["post"]
+
+
+@pytest.mark.parametrize("missing", [None, "day_of_week", "start_time", "end_time"])
+def test_schedule_conflict_prevents_confirmation(client, repo, db, missing):
+    use_locked_course(repo)
+    if missing:
+        repo.get_class.return_value = {**CLASS_ROW, missing: None}
+    else:
+        repo.has_schedule_conflict.return_value = True
+    error(client.post(f"{CLASSES}/601/lock"), 409, "SCHEDULE_CONFLICT")
+    repo.lock_class_request.assert_not_called()
+    repo.insert_enrollment.assert_not_called()
+    db.rollback.assert_called_once()
+    db.commit.assert_not_called()
+
+
+SCHEDULE = "/api/v1/offerings/21/classes"
+
+
+@pytest.mark.parametrize("role", ["STUDENT", "LECTURER", "MANAGER"])
+def test_schedule_respects_role_and_returns_optional_lecturer(client, repo, monkeypatch, role):
+    monkeypatch.setattr(identity_repository, "get_user_by_id", lambda _: {**STUDENT, "role": role})
+    module = import_module("app.modules.registration.class.service")
+    monkeypatch.setattr(module, "get_course_offering_by_id", lambda _: OFFERING)
+    repo.offering_class_page.return_value = {
+        "items": [{**CLASS_ROW, "class_code": "A", "lecturer_id": None, "lecturer_name": None,
+                   "room": "R1", "enrolled_count": 0, "remaining_seats": 6}],
+        "total": 1, "limit": 20, "offset": 0,
+    }
+    response = client.get(SCHEDULE)
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["lecturer_name"] is None and item["remaining_seats"] == 6
+    assert item["start_time"] == "07:00:00"
+    repo.offering_class_page.assert_called_once_with(21, role == "MANAGER", 20, 0)
+
+
+def test_missing_offering_and_empty_schedule_are_distinct(client, repo, monkeypatch):
+    module = import_module("app.modules.registration.class.service")
+    monkeypatch.setattr(module, "get_course_offering_by_id", lambda _: None)
+    error(client.get(SCHEDULE), 404, "RESOURCE_NOT_FOUND")
+    repo.offering_class_page.assert_not_called()
+    monkeypatch.setattr(module, "get_course_offering_by_id", lambda _: OFFERING)
+    page = {"items": [], "total": 0, "limit": 100, "offset": 10}
+    repo.offering_class_page.return_value = page
+    assert client.get(SCHEDULE + "?limit=100&offset=10").json() == page
+    repo.offering_class_page.assert_called_once_with(21, False, 100, 10)
+
+
+@pytest.mark.parametrize("query", ["limit=101", "limit=0", "offset=-1"])
+def test_schedule_rejects_invalid_page(client, repo, query):
+    error(client.get(SCHEDULE + "?" + query), 422, "VALIDATION_ERROR")
+    repo.offering_class_page.assert_not_called()
+
+
+def test_schedule_requires_authentication(client, repo):
+    client.headers.pop("Authorization")
+    error(client.get(SCHEDULE), 401, "UNAUTHENTICATED")
+    repo.offering_class_page.assert_not_called()
+
+
+@pytest.mark.parametrize("operation", ["create", "replace"])
+@pytest.mark.parametrize("changes,occupancy,code", [
+    ({"offering_id": 22}, (0, 0), "CLASS_OFFERING_MISMATCH"),
+    ({"status": "Closed"}, (0, 0), "CLASS_CLOSED"),
+    ({}, (6, 0), "CLASS_FULL"),
+])
+def test_unavailable_target_preserves_selection(client, repo, db, operation, changes, occupancy, code):
+    use_locked_course(repo)
+    target = {**CLASS_ROW, "id": 302, **changes}
+    repo.get_class.side_effect = lambda _, key: target if key == 302 else CLASS_ROW
+    repo.count_class_enrollments.return_value = occupancy
+    if operation == "create":
+        repo.get_class_request.return_value = None
+        response = client.post(CLASSES, json={"course_request_id": 501, "class_id": 302})
+    else:
+        response = client.patch(f"{CLASSES}/601", json={"class_id": 302})
+    error(response, 409, code)
+    repo.insert_class_request.assert_not_called()
+    repo.replace_class_request.assert_not_called()
+    db.rollback.assert_called_once()
+
+
+@pytest.mark.parametrize("changes,code", [
+    ({"offering_status": "Closed"}, "OFFERING_CLOSED"),
+    ({"course_status": "Inactive"}, "COURSE_INACTIVE"),
+])
+def test_class_lock_rechecks_parent_eligibility(client, repo, changes, code):
+    use_locked_course(repo)
+    repo.get_offering.return_value = {**OFFERING, **changes}
+    error(client.post(f"{CLASSES}/601/lock"), 409, code)
+    repo.lock_class_request.assert_not_called()
+    repo.insert_enrollment.assert_not_called()

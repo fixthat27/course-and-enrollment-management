@@ -144,11 +144,11 @@ def get_class(cursor, class_id):
         class_id: Class primary key.
 
     Returns:
-        The class ID, offering, capacity and status, or None.
+        The class ID, offering, capacity, status and schedule, or None.
     """
     # Hold the same class row through the occupancy read and any enrollment write.
     cursor.execute("""
-        SELECT id, offering_id, status, capacity
+        SELECT id, offering_id, status, capacity, day_of_week, start_time, end_time
         FROM dbo.CourseClasses WITH (UPDLOCK, HOLDLOCK)
         WHERE id = ?
     """, class_id)
