@@ -81,7 +81,7 @@ def repo(db, read_db, monkeypatch):
     mocked.get_class_request.return_value = CLASS
     mocked.get_class.return_value = CLASS_ROW
     mocked.get_enrollments_for_requests.return_value = []
-    mocked.count_class_enrollments.return_value = (3, 0)
+    mocked.count_class_enrollments.return_value = 3
     mocked.insert_class_request.return_value = CLASS
     mocked.lock_class_request.return_value = {**CLASS, "status": "Locked", "locked_at": UTC_TIME}
     mocked.insert_enrollment.return_value = ENROLLMENT
@@ -379,8 +379,8 @@ def test_only_one_class_request_per_course_request(client, repo):
 def test_select_class_creates_no_enrollment(client, repo, db):
     use_locked_course(repo)
     repo.get_class_request.return_value = None
-    # Both policies agree when there is still a seat with Dropped included.
-    repo.count_class_enrollments.return_value = (3, 1)
+    # Occupancy includes Dropped enrollments; a seat is still free.
+    repo.count_class_enrollments.return_value = 4
     response = client.post(CLASSES, json={"course_request_id": 501, "class_id": 301})
     assert response.status_code == 201
     assert response.json() == {
@@ -421,9 +421,8 @@ def test_delete_selected_class(client, repo):
 
 
 @pytest.mark.parametrize(("class_status", "occupancy", "status", "code"), [
-    ("Closed", (0, 0), 409, "CLASS_CLOSED"),
-    ("Open", (6, 0), 409, "CLASS_FULL"),
-    ("Open", (5, 1), 500, "INTERNAL_ERROR"),
+    ("Closed", 0, 409, "CLASS_CLOSED"),
+    ("Open", 6, 409, "CLASS_FULL"),
 ])
 def test_class_availability_is_rechecked_at_lock(client, repo, class_status, occupancy, status, code):
     use_locked_course(repo)

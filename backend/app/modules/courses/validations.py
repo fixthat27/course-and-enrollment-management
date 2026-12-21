@@ -38,10 +38,9 @@ def validate_class_enrollments(current, values, lecturer_id, enrollment_count):
     if enrollment_count and lecturer_id != current.lecturer_id:
         raise CommandError("Cannot change the lecturer of a class with enrollments")
     capacity = values.get("capacity", current.capacity)
+    # Every enrollment status occupies a seat, including Dropped and Completed.
     if capacity < current.capacity and capacity < enrollment_count:
-        raise CommandError(
-            "Cannot verify this reduction until enrollment statuses that occupy seats are defined"
-        )
+        raise CommandError("Capacity cannot be lower than the number of enrollments in the class")
 
 
 def check_schedule(self):

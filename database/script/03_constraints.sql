@@ -83,14 +83,17 @@ GO
 --------------------------------------------------
 -- Constraints for Course and Class Requests
 --------------------------------------------------
+-- Selected is a draft without a lock time; Locked always records when it was locked.
+-- Removing a draft deletes the row, so there is no Cancelled state.
 ALTER TABLE dbo.StudentCourseRequests
     ADD CONSTRAINT CK_StudentCourseRequests_Status
-        CHECK (status IN ('Selected', 'Locked', 'Cancelled')),
+        CHECK (status IN ('Selected', 'Locked')),
     CONSTRAINT CK_StudentCourseRequests_LockTime
         CHECK (
-            locked_at IS NULL
+            (status = 'Selected' AND locked_at IS NULL)
             OR (
-                selected_at IS NOT NULL
+                status = 'Locked'
+                AND locked_at IS NOT NULL
                 AND locked_at >= selected_at
             )
         );
@@ -98,12 +101,13 @@ GO
 
 ALTER TABLE dbo.StudentClassRequests
     ADD CONSTRAINT CK_StudentClassRequests_Status
-        CHECK (status IN ('Selected', 'Locked', 'Cancelled')),
+        CHECK (status IN ('Selected', 'Locked')),
     CONSTRAINT CK_StudentClassRequests_LockTime
         CHECK (
-            locked_at IS NULL
+            (status = 'Selected' AND locked_at IS NULL)
             OR (
-                selected_at IS NOT NULL
+                status = 'Locked'
+                AND locked_at IS NOT NULL
                 AND locked_at >= selected_at
             )
         );

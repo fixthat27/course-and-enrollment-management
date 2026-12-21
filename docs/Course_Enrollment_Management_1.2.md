@@ -1,6 +1,8 @@
 # Course & Enrollment Management 1.2
 
 > Tài liệu tổng quan và đặc tả triển khai — cập nhật theo Relational Database mới (13 bảng). Các quy tắc về trạng thái, thời điểm giữ chỗ, cách phân công và API dưới đây là đề xuất triển khai cần được nhóm thống nhất; sơ đồ quan hệ không tự xác định các quy tắc này.
+>
+> **Schema vật lý:** DDL trong `database/script/02_tables.sql` – `04_indexes.sql` là nguồn chuẩn cho tên bảng, tên cột, kiểu, khóa, UNIQUE, CHECK và miền trạng thái. Mục 1.5 ghi quyết định giữ DDL hiện hành và các điểm khác với ERD (`design/Relational database.png`). Khi viết SQL hoặc code, dùng tên theo DDL; không dùng tên chỉ có trong ERD như `Students.user_id` hoặc `LecturerCourseParticipations`.
 
 ## 1. Tổng quan dự án
 
@@ -36,8 +38,29 @@ Không bắt buộc Docker, microservices, message queue hoặc cache.
 | Đổi `CourseSections` thành `CourseClasses` | Thống nhất tên lớp theo schema mới. |
 | Thêm `StudentClassRequests` | Tách lựa chọn lớp và thao tác khóa lớp khỏi enrollment chính thức. |
 | `StudentEnrollments.class_request_id` | Enrollment tham chiếu yêu cầu lớp, không tham chiếu trực tiếp course request hoặc class. |
-| `Students`, `Lecturers`, `Managers` dùng `user_id` làm PK/FK | ID hồ sơ chính là ID tài khoản; bỏ ID hồ sơ độc lập. |
+| `Students`, `Lecturers`, `Managers` dùng ID tài khoản làm PK/FK | ID hồ sơ chính là ID tài khoản; bỏ ID hồ sơ độc lập. ERD đặt tên cột `user_id`; DDL hiện hành đặt tên `id` (mục 1.5). |
 | Cập nhật thuộc tính | Bỏ username, department_code, title_vie, ngày bắt đầu/kết thúc kỳ, status riêng của hồ sơ và enrolled_at; đổi sex thành gender; thêm progress_score; các cột selected_at là bắt buộc. |
+
+### 1.5 Quyết định schema: giữ DDL hiện hành
+
+- **2026-11-28 (identity):** `Students.id`, `Lecturers.id`, `Managers.id` là PK đồng thời FK → `Users.id`; `Students` có cột `status` riêng (xem `docs/IDENTITY_MODULE.md`).
+- **2026-12-08 (registration, nhánh `fix/registration`, có hiệu lực khi PR được nhóm duyệt):** giữ toàn bộ DDL hiện hành thay vì migrate theo ERD 1.2. Chỉ siết ràng buộc của hai bảng request: `selected_at NOT NULL`; status chỉ gồm `Selected`, `Locked` (bỏ `Cancelled`); CHECK `Selected` ⇔ `locked_at IS NULL`, `Locked` ⇔ `locked_at IS NOT NULL AND locked_at >= selected_at`.
+
+Các điểm DDL khác ERD/bản 1.2 ban đầu. Mục 2–5 và 7 đã được hiệu chỉnh theo bảng này. Tên field trong API contract (mục 6, ví dụ `credit`, `user_id` trong profile) là hợp đồng HTTP, không phải tên cột; thay đổi chúng cần quyết định riêng.
+
+| Chủ đề | ERD / bản 1.2 ban đầu | DDL hiện hành (chuẩn) | Hệ quả cho code |
+| --- | --- | --- | --- |
+| Khóa hồ sơ | `Students/Lecturers/Managers.user_id` | `id` (PK, FK → `Users.id`, `ON DELETE CASCADE`) | JOIN `Students s ON s.id = ...`; `student_id`/`lecturer_id` ở các bảng khác tham chiếu `Students.id`/`Lecturers.id` |
+| Hồ sơ Student | Không có status | `Students.status` ∈ Undergraduate, Graduate, Postgraduate | Không thay thế `Users.status` cho quyền đăng nhập |
+| Tên bảng participation | `LecturerCourseParticipations` | `LecturersCourseParticipations` | Dùng tên DDL trong SQL |
+| `CourseClasses` | `lecturer_id`, room, lịch nullable; `class_code` unique trong offering | `lecturer_id`, `room`, `day_of_week`, `start_time`, `end_time` NOT NULL; `class_code` UNIQUE toàn bảng; `capacity` 1–800 | Mọi lớp luôn có giảng viên và lịch; không thể bỏ phân công bằng NULL |
+| `StudentClassRequests` | Chỉ `course_request_id` (UNIQUE) | Thêm `student_id` (FK → `Students.id`); UNIQUE `(student_id, class_id)`; **không** UNIQUE `course_request_id` | Service phải bảo đảm tối đa một class request cho mỗi course request và `student_id` khớp course request cha |
+| `StudentEnrollments` | Chỉ `class_request_id` (UNIQUE) | Thêm `course_request_id`; UNIQUE `(course_request_id, class_request_id)`; **không** UNIQUE `class_request_id` | Service phải ghi `course_request_id` = course request cha của class request và chặn enrollment thứ hai cho cùng request |
+| Trạng thái enrollment | Enrolled, Completed | Verified (mặc định), Studying, Completed, Dropped | Khóa lớp tạo `Verified`; xem BR-15 về chỗ ngồi |
+| Trạng thái catalog | Courses Active/Retired; offering, lớp Open/Closed | Courses Active/Inactive; offering và lớp Open/Ongoing/Close/Closed | Chỉ `Active`/`Open` cho phép đăng ký mới |
+| Kiểu cột | `credit`, `course_code varchar(20)`, `academic_year varchar(9)` | `credits` 0–5, `course_code varchar(10)`, `academic_year INT`, `semester` 1–3 | Dùng tên/kiểu DDL |
+
+Đã chốt ngày 2026-12-08: mọi enrollment, kể cả Dropped và Completed, đều chiếm chỗ (BR-15). Quy trình chuyển sang Studying/Dropped và ngữ nghĩa của offering/lớp Ongoing, Close vẫn là **Proposed**; không tự suy diễn chuyển trạng thái.
 
 ## 2. Vai trò, yêu cầu chức năng và quy tắc nghiệp vụ
 
@@ -69,50 +92,52 @@ Manager không được tạo, khóa hay xóa request thay Student. Quyền ph�
 | FR-12 | Báo cáo nhu cầu học phần, chuyển đổi đăng ký, sĩ số và điểm | Must |
 | FR-13 | Giao diện minh họa các luồng chính | Should |
 
-### 2.3 Quy ước trạng thái (đề xuất)
+### 2.3 Quy ước trạng thái
 
-| Bảng | Trạng thái | Ý nghĩa |
+Miền giá trị theo CHECK trong `03_constraints.sql`. Cột "Ý nghĩa" của các giá trị đánh dấu *(chưa có quy trình)* vẫn là đề xuất.
+
+| Bảng | Trạng thái (DDL) | Ý nghĩa |
 | --- | --- | --- |
-| Users | Active, Suspended | Tài khoản hoạt động hoặc bị khóa |
-| Courses | Active, Retired | Học phần còn hoặc ngừng sử dụng |
-| CourseOfferings | Open, Closed | Cho phép hoặc ngừng nhận lựa chọn/đăng ký mới |
-| CourseClasses | Open, Closed | Cho phép hoặc ngừng chọn/khóa lớp mới |
-| StudentCourseRequests | Selected, Locked | Lựa chọn nháp hoặc đã chốt học phần |
-| StudentClassRequests | Selected, Locked | Lựa chọn nháp hoặc đã chốt lớp |
-| StudentEnrollments | Enrolled, Completed | Đăng ký chính thức hoặc đã kết thúc học tập |
+| Users | Active, Inactive, Locked, Suspended (DDL chấp nhận cả dạng chữ hoa) | Chỉ Active được đăng nhập và thao tác |
+| Courses | Active, Inactive | Học phần còn hoặc ngừng sử dụng |
+| CourseOfferings | Open, Ongoing, Close, Closed | Chỉ Open nhận lựa chọn/đăng ký mới; các giá trị còn lại *(chưa có quy trình)* đều bị coi là không nhận đăng ký |
+| CourseClasses | Open, Ongoing, Close, Closed | Chỉ Open cho chọn/khóa lớp mới; các giá trị còn lại như trên |
+| StudentCourseRequests | Selected, Locked | Lựa chọn nháp (`locked_at` NULL) hoặc đã chốt học phần (`locked_at` bắt buộc) |
+| StudentClassRequests | Selected, Locked | Lựa chọn nháp (`locked_at` NULL) hoặc đã chốt lớp (`locked_at` bắt buộc) |
+| StudentEnrollments | Verified, Studying, Completed, Dropped | Verified = đăng ký chính thức vừa tạo khi khóa lớp; Completed = đã chốt đủ ba trường điểm; Studying, Dropped *(chưa có quy trình chuyển trạng thái)*; Dropped vẫn chiếm chỗ |
 
-Phiên bản demo không hỗ trợ hủy enrollment sau khi khóa; vì vậy không cần trạng thái Cancelled. Nếu nhóm cần hủy sau khóa, phải thống nhất lại quy trình mở khóa, xử lý UNIQUE, giải phóng chỗ và bảo toàn lịch sử. Closed không xóa hoặc làm mất hiệu lực enrollment đã tồn tại. Suspended không tự xóa dữ liệu học tập.
+Bỏ chọn một request `Selected` là xóa dòng, không có trạng thái Cancelled. Phiên bản demo không hỗ trợ hủy enrollment sau khi khóa; API không tạo `Dropped`. Nếu nhóm cần hủy sau khóa, phải thống nhất lại quy trình mở khóa, xử lý UNIQUE, giải phóng chỗ và bảo toàn lịch sử. Closed không xóa hoặc làm mất hiệu lực enrollment đã tồn tại. Suspended không tự xóa dữ liệu học tập.
 
 ### 2.4 Quy tắc nghiệp vụ
 
 #### A. Tài khoản và dữ liệu danh mục
 
 - **BR-01:** `Users.role` phải khớp đúng một hồ sơ trong `Students`, `Lecturers` hoặc `Managers`. PK/FK chung bảo đảm tối đa một hồ sơ trong từng bảng, nhưng không tự bảo đảm tính loại trừ giữa ba bảng. Tạo tài khoản và hồ sơ trong cùng transaction; không đổi role tùy tiện.
-- **BR-02:** Email, student_code, lecturer_code, manager_code, course_code và tên khoa là duy nhất theo ERD. `Users.status` quyết định khả năng đăng nhập và thao tác; không có status riêng trên các hồ sơ.
+- **BR-02:** Email, student_code, lecturer_code, manager_code, course_code và tên khoa là duy nhất theo ERD. `Users.status` quyết định khả năng đăng nhập và thao tác. `Students.status` (Undergraduate/Graduate/Postgraduate) chỉ là thông tin hồ sơ, không dùng để phân quyền.
 - **BR-03:** `Courses` là danh mục học phần; `CourseOfferings` là một học phần được mở trong một học kỳ; `CourseClasses` là lớp cụ thể thuộc offering. Đề xuất UNIQUE `(academic_year, semester)`, `(course_id, term_id)` và `(offering_id, class_code)`.
 - **BR-04:** Chỉ cho tạo offering mới cho course Active. Student chỉ tạo lựa chọn mới với course Active, offering Open; lớp phải Open khi chọn/khóa. Không xóa cứng dữ liệu có tham chiếu; dùng trạng thái nếu bảng có hỗ trợ, hoặc từ chối thao tác xóa.
 
 #### B. Giảng viên tham gia học phần và phân công lớp
 
-- **BR-05:** `LecturerCourseParticipations` biểu diễn danh sách giảng viên tham gia/đủ điều kiện giảng dạy một course, độc lập với học kỳ. Đề xuất UNIQUE `(lecturer_id, course_id)`; không bắt buộc cùng khoa vì ERD không quy định.
-- **BR-06:** Manager chỉ phân công Lecturer có tài khoản Active và có participation cho course của offering chứa lớp. Đường kiểm tra: `CourseClasses → CourseOfferings → Courses → LecturerCourseParticipations`. Lớp có thể chưa được phân công (`lecturer_id = NULL`).
+- **BR-05:** `LecturersCourseParticipations` biểu diễn danh sách giảng viên tham gia/đủ điều kiện giảng dạy một course, độc lập với học kỳ. DDL có UNIQUE `(lecturer_id, course_id)`; không bắt buộc cùng khoa vì ERD không quy định.
+- **BR-06:** Manager chỉ phân công Lecturer có tài khoản Active và có participation cho course của offering chứa lớp. Đường kiểm tra: `CourseClasses → CourseOfferings → Courses → LecturersCourseParticipations`. Theo DDL, `CourseClasses.lecturer_id` NOT NULL: lớp luôn được phân công khi tạo và chỉ có thể đổi sang Lecturer hợp lệ khác, không bỏ phân công.
 - **BR-07:** Không xóa participation nếu còn lớp tham chiếu giảng viên đó cho cùng course (đề xuất bảo toàn tính nhất quán); không đổi giảng viên của lớp đã có enrollment trong phạm vi demo. Lecturer chỉ được xem roster/cập nhật điểm nếu `CourseClasses.lecturer_id` bằng ID tài khoản của mình, không phải chỉ vì có participation.
 - **BR-08:** Participation không có status, term_id, thời điểm gửi hay người duyệt. Không được diễn giải bảng này như lịch sử phê duyệt nguyện vọng. Demo giả định Manager quản lý danh sách participation; nếu Lecturer tự đăng ký tham gia, cần chốt quyền và quy trình riêng. Nếu cần duyệt/từ chối hoặc theo dõi theo kỳ, schema hiện tại chưa đủ.
 
 #### C. Giai đoạn 1 — chọn học phần
 
-- **BR-09:** Student tạo `StudentCourseRequests(student_id, offering_id, status, selected_at, locked_at)`. `student_id` tham chiếu `Students.user_id`, lấy từ danh tính đăng nhập. Đề xuất UNIQUE `(student_id, offering_id)` để ngăn chọn trùng một học phần mở.
-- **BR-10:** Request mới có status Selected, selected_at do server sinh, locked_at NULL. Student được xóa lựa chọn khi Selected; khi Locked không sửa/xóa. Khóa danh sách theo term trong một transaction: chỉ khóa các request Selected của chính Student thuộc kỳ đó, kiểm tra lại course/offering hợp lệ. Không khóa các kỳ khác.
+- **BR-09:** Student tạo `StudentCourseRequests(student_id, offering_id, status, selected_at, locked_at)`. `student_id` tham chiếu `Students.id` (= `Users.id`), lấy từ danh tính đăng nhập. DDL có UNIQUE `(student_id, offering_id)` để ngăn chọn trùng một học phần mở.
+- **BR-10:** Request mới có status Selected, selected_at do server sinh (`SYSUTCDATETIME()`), locked_at NULL. DDL bắt buộc `selected_at` NOT NULL và CHECK: Selected ⇔ `locked_at` NULL; Locked ⇔ `locked_at` NOT NULL và `locked_at >= selected_at`. Khi khóa phải đổi status và ghi locked_at trong cùng một câu UPDATE. Student được xóa lựa chọn khi Selected; khi Locked không sửa/xóa. Khóa danh sách theo term trong một transaction: chỉ khóa các request Selected của chính Student thuộc kỳ đó, kiểm tra lại course/offering hợp lệ. Không khóa các kỳ khác.
 - **BR-11:** Schema không có bảng/thuộc tính quản lý cửa sổ đăng ký hoặc khóa toàn bộ giai đoạn theo từng Student và term. Việc khóa ở đây chỉ khóa các request đang tồn tại; không thể suy ra rằng Student vĩnh viễn không được thêm học phần mới sau lần khóa. Nếu nghiệp vụ yêu cầu chặn thêm học phần, cần quy tắc hoặc cấu trúc lưu trạng thái giai đoạn riêng.
 
 #### D. Giai đoạn 2 — chọn lớp và enrollment
 
-- **BR-12:** Chỉ tạo `StudentClassRequests` nếu course request thuộc Student đang đăng nhập và đã Locked. `class_id` phải trỏ đến lớp có cùng `offering_id` với course request. `course_request_id` UNIQUE theo ERD: mỗi lựa chọn học phần có tối đa một lựa chọn lớp tại một thời điểm.
+- **BR-12:** Chỉ tạo `StudentClassRequests` nếu course request thuộc Student đang đăng nhập và đã Locked. `class_id` phải trỏ đến lớp có cùng `offering_id` với course request. Mỗi lựa chọn học phần có tối đa một lựa chọn lớp tại một thời điểm. DDL **không** có UNIQUE trên `course_request_id` (chỉ có UNIQUE `(student_id, class_id)`), nên service phải khóa course request cha (`UPDLOCK, HOLDLOCK`) rồi kiểm tra không tồn tại class request khác trước khi INSERT. Cột dư `StudentClassRequests.student_id` phải bằng `StudentCourseRequests.student_id` của cha; dữ liệu lệch là lỗi toàn vẹn (500 DATA_INTEGRITY_ERROR), không tự sửa.
 - **BR-13:** Class request mới có trạng thái Selected. Trước khi khóa, Student có thể đổi class_id (cập nhật selected_at) hoặc xóa request. Kiểm tra lớp Open, offering Open, course Active và còn chỗ tại thời điểm chọn. Kiểm tra lúc chọn chỉ mang tính sơ bộ, không giữ chỗ.
-- **BR-14:** Khóa class request là thao tác xác nhận đăng ký. Trong một transaction: kiểm tra quyền, trạng thái course request, class request, quan hệ offering, trạng thái mở và sức chứa; cập nhật class request thành Locked và locked_at; tạo đúng một `StudentEnrollments` với status Enrolled và điểm NULL. Nếu bất kỳ bước nào thất bại, rollback toàn bộ. Không cho sửa/xóa class request đã Locked. `class_request_id` UNIQUE trong enrollment chống đăng ký trùng.
-- **BR-15:** Enrollment chính thức được dùng để tính sĩ số, không dùng số class request Selected. Đề xuất tính các enrollment Enrolled hoặc Completed để thể hiện số sinh viên đã đăng ký thành công của lớp; Completed không giải phóng chỗ. `remaining_seats = capacity - enrolled_count`. Không lưu enrolled_count dư thừa.
+- **BR-14:** Khóa class request là thao tác xác nhận đăng ký. Trong một transaction: kiểm tra quyền, trạng thái course request, class request, quan hệ offering, trạng thái mở và sức chứa; cập nhật class request thành Locked và locked_at; tạo đúng một `StudentEnrollments(course_request_id, class_request_id)` với status Verified và điểm NULL, trong đó `course_request_id` là course request cha của class request. Nếu bất kỳ bước nào thất bại, rollback toàn bộ. Không cho sửa/xóa class request đã Locked. DDL chỉ có UNIQUE `(course_request_id, class_request_id)`, nên trước khi INSERT service phải kiểm tra không có enrollment nào khớp một trong hai khóa (`course_request_id = ? OR class_request_id = ?`).
+- **BR-15:** Enrollment chính thức được dùng để tính sĩ số, không dùng số class request Selected. Sĩ số tính **mọi** enrollment của lớp (Verified, Studying, Completed, Dropped): Completed và Dropped đều không giải phóng chỗ (quyết định nhóm 2026-12-08). `remaining_seats = capacity - enrolled_count`. Không lưu enrolled_count dư thừa. Lớp đầy trả 409 CLASS_FULL.
 - **BR-16:** Không cho Manager giảm capacity xuống dưới số enrollment chính thức. Khi class đã có request, không chuyển lớp sang offering khác; khi offering đã có lớp/request, không đổi course hoặc term. Các thao tác thay đổi liên quan phải tuân thủ cùng cơ chế transaction như đăng ký.
-- **BR-17 (đề xuất):** Chặn trùng lịch trong cùng term khi khóa lớp: cùng day_of_week và `new.start_time < old.end_time AND old.start_time < new.end_time`; không coi hai ca nối tiếp là trùng. Yêu cầu lớp đã đủ thông tin lịch trước khi khóa nếu bật kiểm tra này. Schema chỉ lưu một buổi/tuần cho mỗi lớp, không mô tả lịch nhiều buổi hoặc ngoại lệ theo ngày.
+- **BR-17 (đề xuất):** Chặn trùng lịch trong cùng term khi khóa lớp: cùng day_of_week và `new.start_time < old.end_time AND old.start_time < new.end_time`; không coi hai ca nối tiếp là trùng. DDL bắt buộc lịch NOT NULL nên mọi lớp đã đủ thông tin lịch. Schema chỉ lưu một buổi/tuần cho mỗi lớp, không mô tả lịch nhiều buổi hoặc ngoại lệ theo ngày.
 
 #### E. Điểm và lịch sử học tập
 
@@ -147,7 +172,7 @@ flowchart TD
     G --> H[Lock class request]
     H --> I{Valid and seats available?}
     I -->|No| J[Rollback; request stays Selected]
-    I -->|Yes| K[Class request Locked + Enrollment Enrolled]
+    I -->|Yes| K[Class request Locked + Enrollment Verified]
     K --> L[Schedule, roster, grades]
 ```
 
@@ -155,7 +180,7 @@ Khóa lớp và tạo enrollment là một đơn vị transaction, không phải
 
 ### 3.2 Phân công giảng viên
 
-1. Manager thêm Lecturer vào `LecturerCourseParticipations` cho một course.
+1. Manager thêm Lecturer vào `LecturersCourseParticipations` cho một course.
 2. Manager xem lớp thuộc offering của course và danh sách Lecturer đủ điều kiện.
 3. Manager phân công bằng cách cập nhật `CourseClasses.lecturer_id` sau khi kiểm tra participation.
 4. Lecturer xem lớp được giao, roster từ enrollment, cập nhật điểm và hoàn tất kết quả học tập.
@@ -168,191 +193,205 @@ SQL Server cần serialize các thao tác ảnh hưởng sức chứa của cùn
 
 1. Khóa dòng Student (`UPDLOCK, HOLDLOCK`) nếu áp dụng kiểm tra trùng lịch giữa nhiều lớp; mọi thao tác khóa lớp của Student dùng cùng quy ước.
 2. Khóa và đọc lại course request, class request, course/offering và class cần kiểm tra. Dùng `UPDLOCK, HOLDLOCK` trên dòng `CourseClasses` để serialize đăng ký của cùng lớp; thống nhất thứ tự lấy khóa giữa các luồng cập nhật.
-3. Kiểm tra quyền, trạng thái và các điều kiện BR-12–BR-17. Tính sĩ số từ enrollment Enrolled/Completed qua `StudentClassRequests.class_id` sau khi đã lấy khóa lớp.
+3. Kiểm tra quyền, trạng thái và các điều kiện BR-12–BR-17. Tính sĩ số từ mọi enrollment (kể cả Dropped) qua `StudentClassRequests.class_id` sau khi đã lấy khóa lớp.
 4. Nếu hết chỗ, rollback và trả 409 CLASS_FULL. Nếu hợp lệ, cập nhật class request và INSERT enrollment, sau đó commit.
 5. Mọi luồng sửa sức chứa hoặc làm thay đổi điều kiện đăng ký phải phối hợp khóa tương ứng; không cho client ghi thẳng vào bảng. Xử lý deadlock bằng rollback và retry giới hạn ở backend.
 
-UNIQUE của enrollment là lớp bảo vệ cuối cho đăng ký trùng, không thay thế khóa sức chứa. API lock lặp lại với class request đã Locked và có enrollment trả về enrollment hiện có (idempotent), không tạo bản ghi mới.
+UNIQUE `(course_request_id, class_request_id)` của enrollment chỉ là lớp bảo vệ cuối một phần cho đăng ký trùng (không chặn hai enrollment cùng `class_request_id` nhưng khác `course_request_id`); kiểm tra trong transaction ở BR-14 là bắt buộc, và không khóa nào thay thế được khóa sức chứa. API lock lặp lại với class request đã Locked và có enrollment trả về enrollment hiện có (idempotent), không tạo bản ghi mới.
 
 ## 4. Database schema — 13 bảng
+
+Mục này mô tả DDL hiện hành trong `database/script/` theo quyết định ở mục 1.5. Ảnh ERD (`design/Relational database.png`) là thiết kế logic ban đầu; khi khác nhau, DDL là chuẩn.
 
 ### 4.1 Danh sách bảng và khóa
 
 | # | Bảng | PK | FK chính | Mục đích |
 | --- | --- | --- | --- | --- |
 | 1 | Users | id | — | Tài khoản và thông tin cá nhân |
-| 2 | Students | user_id | Users, Departments | Hồ sơ sinh viên |
-| 3 | Lecturers | user_id | Users, Departments | Hồ sơ giảng viên |
-| 4 | Managers | user_id | Users | Hồ sơ quản lý |
+| 2 | Students | id (= Users.id) | Users, Departments | Hồ sơ sinh viên |
+| 3 | Lecturers | id (= Users.id) | Users, Departments | Hồ sơ giảng viên |
+| 4 | Managers | id (= Users.id) | Users | Hồ sơ quản lý |
 | 5 | Departments | id | — | Khoa/viện |
 | 6 | Courses | id | Departments | Catalog học phần |
 | 7 | Terms | id | — | Năm học và học kỳ |
 | 8 | CourseOfferings | id | Courses, Terms | Học phần mở theo kỳ |
 | 9 | CourseClasses | id | CourseOfferings, Lecturers | Lớp cụ thể, lịch và sức chứa |
-| 10 | LecturerCourseParticipations | id | Lecturers, Courses | Quan hệ N-N giảng viên–học phần |
+| 10 | LecturersCourseParticipations | id | Lecturers, Courses | Quan hệ N-N giảng viên–học phần |
 | 11 | StudentCourseRequests | id | Students, CourseOfferings | Lựa chọn học phần |
-| 12 | StudentClassRequests | id | StudentCourseRequests, CourseClasses | Lựa chọn lớp và khóa lớp |
-| 13 | StudentEnrollments | id | StudentClassRequests | Đăng ký chính thức và điểm |
+| 12 | StudentClassRequests | id | StudentCourseRequests, Students, CourseClasses | Lựa chọn lớp và khóa lớp |
+| 13 | StudentEnrollments | id | StudentCourseRequests, StudentClassRequests | Đăng ký chính thức và điểm |
 
-Các quan hệ 1–1 trên ERD thực chất là 1–0..1 từ bản ghi cha: user có thể chưa có hồ sơ trong lúc tạo; course request có thể chưa có class request; class request có thể chưa có enrollment. FK NOT NULL bảo đảm bản ghi con luôn có cha, UNIQUE giới hạn số con.
+Các quan hệ 1–1 về nghiệp vụ thực chất là 1–0..1 từ bản ghi cha: user có thể chưa có hồ sơ trong lúc tạo; course request có thể chưa có class request; class request có thể chưa có enrollment. FK NOT NULL bảo đảm bản ghi con luôn có cha. DDL hiện hành **không** có UNIQUE đơn trên `StudentClassRequests.course_request_id` và `StudentEnrollments.class_request_id`, nên giới hạn "tối đa một con" do service bảo đảm (BR-12, BR-14).
 
-### 4.2 DBML theo ERD mới
+### 4.2 DBML theo DDL hiện hành
 
-![Relational Database](Relational%20database.png)
-
-DBML dưới đây giữ nguyên tên, kiểu, nullability, PK/FK và các UNIQUE đơn thể hiện trong ảnh. Không tự thêm cột mới. Các identity/default và UNIQUE ghép đề xuất được trình bày ở mục 4.3 vì ảnh không xác nhận chúng.
+DBML dưới đây phản ánh `02_tables.sql`. CHECK nằm ở mục 4.3, index ở mục 4.4.
 
 ```dbml
 Project CourseEnrollmentManagement {
   database_type: 'SQL Server'
 }
 
+Table Departments {
+  id int [pk, increment]
+  name nvarchar(150) [not null, unique]
+  email varchar(255) [note: 'unique khi không NULL (filtered index)']
+}
+
 Table Users {
-  id int [pk]
+  id int [pk, increment]
   email varchar(255) [not null, unique]
   password_hash varchar(255) [not null]
   full_name nvarchar(150) [not null]
   dob date
   gender varchar(20)
   role varchar(20) [not null]
-  status varchar(20) [not null]
-}
-
-Table Departments {
-  id int [pk]
-  name nvarchar(150) [not null, unique]
-  email varchar(255)
-}
-
-Table Students {
-  user_id int [pk, ref: - Users.id]
-  student_code varchar(20) [not null, unique]
-  department_id int [ref: > Departments.id]
-  admission_year int
-}
-
-Table Lecturers {
-  user_id int [pk, ref: - Users.id]
-  lecturer_code varchar(20) [not null, unique]
-  department_id int [ref: > Departments.id]
+  status varchar(20) [not null, default: 'Active']
 }
 
 Table Managers {
-  user_id int [pk, ref: - Users.id]
+  id int [pk, ref: - Users.id, note: 'ON DELETE CASCADE']
   manager_code varchar(20) [not null, unique]
 }
 
-Table Courses {
-  id int [pk]
-  course_code varchar(20) [not null, unique]
-  title nvarchar(200) [not null]
-  description nvarchar(1000)
-  credit int [not null]
-  department_id int [not null, ref: > Departments.id]
-  status varchar(20) [not null]
+Table Lecturers {
+  id int [pk, ref: - Users.id, note: 'ON DELETE CASCADE']
+  lecturer_code varchar(20) [not null, unique]
+  department_id int [ref: > Departments.id, note: 'ON DELETE SET NULL']
+}
+
+Table Students {
+  id int [pk, ref: - Users.id, note: 'ON DELETE CASCADE']
+  student_code varchar(20) [not null, unique]
+  department_id int [ref: > Departments.id, note: 'ON DELETE SET NULL']
+  admission_year int
+  status varchar(20) [not null, default: 'Undergraduate']
 }
 
 Table Terms {
-  id int [pk]
-  academic_year varchar(9) [not null]
+  id int [pk, increment]
+  academic_year int [not null]
   semester int [not null]
+  indexes { (academic_year, semester) [unique] }
+}
+
+Table Courses {
+  id int [pk, increment]
+  course_code varchar(10) [not null, unique]
+  title nvarchar(255) [not null]
+  description nvarchar(max)
+  credits int [not null]
+  department_id int [not null, ref: > Departments.id]
+  status varchar(20) [not null, default: 'Active']
 }
 
 Table CourseOfferings {
-  id int [pk]
+  id int [pk, increment]
   course_id int [not null, ref: > Courses.id]
   term_id int [not null, ref: > Terms.id]
-  status varchar(20) [not null]
+  status varchar(20) [not null, default: 'Open']
+  indexes { (course_id, term_id) [unique] }
 }
 
 Table CourseClasses {
-  id int [pk]
+  id int [pk, increment]
   offering_id int [not null, ref: > CourseOfferings.id]
-  class_code varchar(30) [not null]
-  lecturer_id int [ref: > Lecturers.user_id]
-  room varchar(50)
-  day_of_week int
-  start_time time
-  end_time time
+  class_code varchar(20) [not null, unique]
+  lecturer_id int [not null, ref: > Lecturers.id]
+  room varchar(50) [not null]
+  day_of_week int [not null]
+  start_time time [not null]
+  end_time time [not null]
   capacity int [not null]
-  status varchar(20) [not null]
+  status varchar(20) [not null, default: 'Open']
 }
 
-Table LecturerCourseParticipations {
-  id int [pk]
-  lecturer_id int [not null, ref: > Lecturers.user_id]
+Table LecturersCourseParticipations {
+  id int [pk, increment]
+  lecturer_id int [not null, ref: > Lecturers.id]
   course_id int [not null, ref: > Courses.id]
+  indexes { (lecturer_id, course_id) [unique] }
 }
 
 Table StudentCourseRequests {
-  id int [pk]
-  student_id int [not null, ref: > Students.user_id]
+  id int [pk, increment]
+  student_id int [not null, ref: > Students.id]
   offering_id int [not null, ref: > CourseOfferings.id]
-  status varchar(20) [not null]
+  status varchar(20) [not null, default: 'Selected']
   selected_at datetime2 [not null]
   locked_at datetime2
+  indexes { (student_id, offering_id) [unique] }
 }
 
 Table StudentClassRequests {
-  id int [pk]
-  course_request_id int [not null, unique, ref: - StudentCourseRequests.id]
+  id int [pk, increment]
+  course_request_id int [not null, ref: > StudentCourseRequests.id]
+  student_id int [not null, ref: > Students.id, note: 'dư thừa; phải bằng student_id của course request cha']
   class_id int [not null, ref: > CourseClasses.id]
-  status varchar(20) [not null]
+  status varchar(20) [not null, default: 'Selected']
   selected_at datetime2 [not null]
   locked_at datetime2
+  indexes { (student_id, class_id) [unique] }
 }
 
 Table StudentEnrollments {
-  id int [pk]
-  class_request_id int [not null, unique, ref: - StudentClassRequests.id]
-  status varchar(20) [not null]
+  id int [pk, increment]
+  course_request_id int [not null, ref: > StudentCourseRequests.id, note: 'dư thừa; phải bằng course request cha của class request']
+  class_request_id int [not null, ref: > StudentClassRequests.id]
+  status varchar(20) [not null, default: 'Verified']
   progress_score decimal(5,2)
   final_score decimal(5,2)
   letter_grade varchar(5)
+  indexes { (course_request_id, class_request_id) [unique] }
 }
 ```
 
-### 4.3 Ràng buộc bổ sung đề xuất cho DDL SQL Server
+FK không ghi chú dùng NO ACTION. CASCADE chỉ có trên FK hồ sơ → Users; FK từ request/enrollment tới Students vẫn là NO ACTION nên không xóa được tài khoản Student đã có request. Không tự thêm cascade mới.
 
-| Nhóm | Ràng buộc |
+### 4.3 Ràng buộc trong DDL hiện hành
+
+| Nhóm | Ràng buộc trong `03_constraints.sql` |
 | --- | --- |
-| Identity | `id` của các bảng có PK id dùng IDENTITY(1,1); ba bảng hồ sơ dùng ID từ Users, không tự sinh. |
-| UNIQUE ghép | Terms(academic_year, semester); CourseOfferings(course_id, term_id); CourseClasses(offering_id, class_code); LecturerCourseParticipations(lecturer_id, course_id); StudentCourseRequests(student_id, offering_id). |
-| CHECK danh mục | role và status theo mục 2.3; credit > 0; capacity > 0; semester thuộc tập hợp hợp lệ (đề xuất 1,2,3). academic_year theo dạng YYYY-YYYY với năm sau = năm trước + 1 (validate tại service hoặc DDL). |
-| CHECK lịch | day_of_week NULL hoặc 1–7 (1 = thứ Hai); giờ bắt đầu/kết thúc cùng NULL hoặc cùng có giá trị và start_time < end_time. |
-| CHECK điểm | progress_score, final_score NULL hoặc trong [0,10]; letter_grade NULL hoặc thuộc tập giá trị đã chốt. |
-| CHECK request | Selected tương ứng locked_at NULL; Locked tương ứng locked_at NOT NULL và locked_at >= selected_at. |
-| DEFAULT | Users/Courses: Active; Offerings/Classes: Open; hai requests: Selected; selected_at: SYSUTCDATETIME(); enrollment: Enrolled. |
-| FK | NO ACTION mặc định; tránh cascade xóa lịch sử học tập. |
-| Liên bảng | Role–profile, participation–class, course request–class request, class request–enrollment, capacity và trùng lịch: kiểm tra qua service/stored procedure trong transaction. |
+| Danh mục | Tên khoa, mã hồ sơ, full_name, password_hash không rỗng; email đúng dạng cơ bản; `Courses.credits` 0–5; `Courses.status` Active/Inactive; `Terms.academic_year > 0`, `semester` 1–3 |
+| Tài khoản | `Users.role` ∈ Manager/Lecturer/Student, `Users.status` ∈ Active/Inactive/Locked/Suspended, `gender` ∈ Male/Female/Other (đều chấp nhận dạng chữ hoa); `dob` từ 1930-01-01 và đủ 16 tuổi; `Students.admission_year` 1956–năm hiện tại; `Students.status` ∈ Undergraduate/Graduate/Postgraduate |
+| Offering, lớp | Status ∈ Open/Ongoing/Close/Closed; `day_of_week` 1–7 (1 = thứ Hai); `end_time > start_time`; `capacity` 1–800 |
+| Request (cả hai bảng) | Status ∈ Selected/Locked; `(status = 'Selected' AND locked_at IS NULL) OR (status = 'Locked' AND locked_at IS NOT NULL AND locked_at >= selected_at)` |
+| Enrollment | Status ∈ Verified/Studying/Completed/Dropped; `progress_score`, `final_score` NULL hoặc trong [0,10]; `letter_grade` NULL hoặc ∈ A+, A, B+, B, C+, C, D+, D, F; Completed bắt buộc đủ ba trường điểm |
+| DEFAULT | Users Active; Students Undergraduate; Courses Active; offering/lớp Open; hai request Selected; enrollment Verified. `selected_at` không có DEFAULT: câu INSERT phải ghi `SYSUTCDATETIME()` |
 
-Các composite UNIQUE là đề xuất cần xác nhận với nhóm, không khẳng định đã có trong ảnh ERD. Dùng CHECK với điều kiện NULL tường minh để tránh SQL three-valued logic chấp nhận trường hợp ngoài ý muốn.
+Những quy tắc DDL **không** kiểm tra được, phải kiểm tra trong service/transaction:
+
+- Role khớp đúng một hồ sơ (BR-01).
+- Phân công chỉ cho Lecturer Active có participation của course (BR-06).
+- Tối đa một class request cho mỗi course request; `StudentClassRequests.student_id` khớp cha; lớp cùng offering với course request (BR-12).
+- Tối đa một enrollment cho mỗi class request; `StudentEnrollments.course_request_id` khớp cha của class request; class request Locked ⇔ có enrollment (BR-14).
+- Sức chứa và trùng lịch (BR-15–17).
 
 ### 4.4 Index và đường JOIN quan trọng
 
-Đề xuất index hỗ trợ FK/filter: `CourseOfferings(term_id, status)`, `CourseClasses(offering_id, status)`, `CourseClasses(lecturer_id)`, `StudentCourseRequests(offering_id, status)`, `StudentClassRequests(class_id, status)`; UNIQUE trên class_request_id và course_request_id đã tạo index tương ứng. Kiểm tra execution plan trước khi bổ sung thêm index trùng lặp.
+`04_indexes.sql` hiện có: filtered unique `Departments(email)`; `Students(department_id)`, `Students(admission_year)`, `Lecturers(department_id)`, `Users(role, status)`, `Users(full_name)`; `Courses(department_id)`; `CourseOfferings(course_id, term_id)`; `CourseClasses(offering_id)`; `LecturersCourseParticipations(course_id)`; `StudentCourseRequests(student_id, offering_id)`; `StudentClassRequests(student_id, class_id)`; `StudentEnrollments(status)`. Index đề xuất thêm (cần duyệt và kiểm tra execution plan): `StudentClassRequests(course_request_id)`, `StudentClassRequests(class_id, status)`, `StudentEnrollments(class_request_id)`, `CourseOfferings(term_id, status)`, `CourseClasses(lecturer_id)`.
 
 Đường JOIN trung tâm:
 
 ```text
 StudentEnrollments.class_request_id -> StudentClassRequests.id
     StudentClassRequests.course_request_id -> StudentCourseRequests.id
-        StudentCourseRequests.student_id -> Students.user_id -> Users.id
+        StudentCourseRequests.student_id -> Students.id -> Users.id
         StudentCourseRequests.offering_id -> CourseOfferings.id
     StudentClassRequests.class_id -> CourseClasses.id
         CourseClasses.offering_id -> CourseOfferings.id -> Courses.id / Terms.id
-        CourseClasses.lecturer_id -> Lecturers.user_id -> Users.id
+        CourseClasses.lecturer_id -> Lecturers.id -> Users.id
 ```
 
-Hai nhánh offering phải nhất quán. Không thêm student_id, class_id, course_id hoặc term_id dư thừa vào enrollment. Không lưu tên khoa, tên giảng viên hoặc sĩ số lặp lại ở các bảng khác.
+Ưu tiên JOIN theo chuỗi trên; dùng các cột dư `StudentClassRequests.student_id` và `StudentEnrollments.course_request_id` để lọc hoặc kiểm tra nhất quán, không thay cho chuỗi FK khi lấy dữ liệu nhánh lớp. Hai cột dư và hai nhánh offering phải nhất quán; Q25 kiểm tra các điểm này. Không lưu tên khoa, tên giảng viên hoặc sĩ số lặp lại ở các bảng khác.
 
 ## 5. Truy vấn SQL cho báo cáo và demo
 
-Ưu tiên các truy vấn phục vụ chức năng thực tế, đồng thời thể hiện đa dạng kỹ thuật SQL. Tất cả truy vấn lọc theo đúng term khi cần; ID trong SQL lấy từ tham số, không nối chuỗi từ input. Quy ước: đăng ký chính thức = enrollment Enrolled hoặc Completed; nhu cầu đã chốt = course request Locked; lựa chọn lớp nháp = class request Selected.
+Ưu tiên các truy vấn phục vụ chức năng thực tế, đồng thời thể hiện đa dạng kỹ thuật SQL. Tất cả truy vấn lọc theo đúng term khi cần; ID trong SQL lấy từ tham số, không nối chuỗi từ input. Quy ước: sĩ số/chỗ đã dùng và số đăng ký đã chuyển đổi = mọi enrollment (kể cả Dropped, theo BR-15); đăng ký còn hiệu lực (lịch học, roster) = enrollment Verified, Studying hoặc Completed; nhu cầu đã chốt = course request Locked; lựa chọn lớp nháp = class request Selected.
 
 | ID | Bài toán / kết quả cần trả | Kỹ thuật SQL | Ưu tiên |
 | --- | --- | --- | --- |
-| Q01 | Danh sách Student: user_id, mã, tên, email, khoa (kể cả chưa có khoa) | INNER/LEFT JOIN | Core |
+| Q01 | Danh sách Student: id (= Users.id), mã, tên, email, khoa (kể cả chưa có khoa) | INNER/LEFT JOIN | Core |
 | Q02 | Catalog Active, tìm theo mã/tên và khoa | JOIN, LIKE, WHERE | Core |
 | Q03 | Offering theo học kỳ, mã/tên course, số lớp | LEFT JOIN, GROUP BY | Core |
 | Q04 | Lớp của một offering, giảng viên (có thể NULL), lịch và sức chứa | LEFT JOIN | Core |
@@ -381,15 +420,15 @@ Hai nhánh offering phải nhất quán. Không thêm student_id, class_id, cour
 
 ### 5.1 Một số query mẫu trọng tâm (T-SQL)
 
-Các đoạn SQL là mẫu triển khai theo tên cột trong ERD, chưa chạy trên SQL Server thực tế của nhóm. Các tham số `@term_id`, `@student_id`, `@class_id`, `@course_id` được cung cấp bởi service hoặc khai báo khi chạy SSMS.
+Các đoạn SQL là mẫu viết theo tên bảng/cột của DDL hiện hành (mục 4), chưa được chạy như bộ test chính thức; khi đưa vào `database/` cần chạy và ghi kết quả kỳ vọng. Các tham số `@term_id`, `@student_id`, `@class_id`, `@course_id` được cung cấp bởi service hoặc khai báo khi chạy SSMS.
 
 **Q05 — Giảng viên đủ điều kiện phân công cho course**
 
 ```sql
-SELECT l.user_id AS lecturer_id, l.lecturer_code, u.full_name
-FROM LecturerCourseParticipations p
-JOIN Lecturers l ON l.user_id = p.lecturer_id
-JOIN Users u ON u.id = l.user_id
+SELECT l.id AS lecturer_id, l.lecturer_code, u.full_name
+FROM LecturersCourseParticipations p
+JOIN Lecturers l ON l.id = p.lecturer_id
+JOIN Users u ON u.id = l.id
 WHERE p.course_id = @course_id AND u.status = 'Active'
 ORDER BY u.full_name;
 ```
@@ -423,10 +462,10 @@ JOIN StudentCourseRequests cr ON cr.id = xr.course_request_id
 JOIN CourseClasses cl ON cl.id = xr.class_id
 JOIN CourseOfferings o ON o.id = cl.offering_id
 JOIN Courses c ON c.id = o.course_id
-LEFT JOIN Lecturers l ON l.user_id = cl.lecturer_id
-LEFT JOIN Users u ON u.id = l.user_id
+JOIN Lecturers l ON l.id = cl.lecturer_id
+JOIN Users u ON u.id = l.id
 WHERE cr.student_id = @student_id AND o.term_id = @term_id
-  AND e.status IN ('Enrolled', 'Completed')
+  AND e.status IN ('Verified', 'Studying', 'Completed')
 ORDER BY cl.day_of_week, cl.start_time;
 ```
 
@@ -440,12 +479,11 @@ FROM CourseClasses cl
 JOIN CourseOfferings o ON o.id = cl.offering_id
 LEFT JOIN StudentClassRequests xr ON xr.class_id = cl.id
 LEFT JOIN StudentEnrollments e ON e.class_request_id = xr.id
-    AND e.status IN ('Enrolled', 'Completed')
 WHERE o.term_id = @term_id
 GROUP BY cl.id, cl.class_code, cl.capacity;
 ```
 
-Dùng `COUNT(e.id)` thay vì `COUNT(*)`. Đặt điều kiện trạng thái enrollment trong ON để không làm mất lớp trống. Q11 có thể thêm `HAVING cl.capacity - COUNT(e.id) < @threshold`.
+Dùng `COUNT(e.id)` thay vì `COUNT(*)` để lớp trống có sĩ số 0. Mọi trạng thái enrollment đều chiếm chỗ (BR-15), nên không lọc status; nếu cần lọc theo trạng thái khác, đặt điều kiện trong ON để không làm mất lớp trống. Q11 có thể thêm `HAVING cl.capacity - COUNT(e.id) < @threshold`.
 
 **Q12 — Nhu cầu và tỷ lệ chuyển đổi theo offering**
 
@@ -462,12 +500,11 @@ JOIN Courses c ON c.id = o.course_id
 LEFT JOIN StudentCourseRequests cr ON cr.offering_id = o.id
 LEFT JOIN StudentClassRequests xr ON xr.course_request_id = cr.id
 LEFT JOIN StudentEnrollments e ON e.class_request_id = xr.id
-    AND e.status IN ('Enrolled', 'Completed')
 WHERE o.term_id = @term_id
 GROUP BY o.id, c.course_code, c.title;
 ```
 
-Tỷ lệ NULL khi chưa có course request Locked. Quan hệ UNIQUE hai bước bảo đảm mỗi request có tối đa một enrollment, nên không nhân dòng. Không JOIN thêm tất cả lớp của offering vào query này vì dễ nhân bản request.
+Tỷ lệ NULL khi chưa có course request Locked. Query không nhân dòng chỉ khi mỗi course request có tối đa một class request và mỗi class request có tối đa một enrollment. DDL hiện hành không bảo đảm hai điều này bằng UNIQUE (mục 4.1), nên service phải giữ quy tắc BR-12/BR-14 và Q25 phải trả 0 dòng cho các trường hợp vi phạm. Không JOIN thêm tất cả lớp của offering vào query này vì dễ nhân bản request.
 
 **Q13 — Đã khóa học phần nhưng chưa chọn lớp**
 
@@ -488,8 +525,8 @@ WHERE cr.status = 'Locked' AND o.term_id = @term_id
 ```sql
 WITH Scores AS (
     SELECT cr.student_id,
-           CAST(SUM(e.final_score * c.credit) /
-                NULLIF(SUM(c.credit), 0) AS decimal(9,4)) AS weighted_score
+           CAST(SUM(e.final_score * c.credits) /
+                NULLIF(SUM(c.credits), 0) AS decimal(9,4)) AS weighted_score
     FROM StudentEnrollments e
     JOIN StudentClassRequests xr ON xr.id = e.class_request_id
     JOIN StudentCourseRequests cr ON cr.id = xr.course_request_id
@@ -519,7 +556,7 @@ JOIN CourseClasses cl ON cl.id = xr.class_id
 WHERE cr.offering_id <> cl.offering_id;
 ```
 
-Kết quả kỳ vọng là 0 dòng. Viết các truy vấn tương tự cho enrollment sai trạng thái, assignment không có participation và capacity bị vượt.
+Kết quả kỳ vọng là 0 dòng. Viết các truy vấn tương tự cho enrollment sai trạng thái, assignment không có participation và capacity bị vượt. Với DDL hiện hành, bổ sung các kiểm tra: nhiều class request cho một course request; nhiều enrollment cho một class request; `StudentClassRequests.student_id` khác course request cha; `StudentEnrollments.course_request_id` khác course request cha của class request; class request thuộc course request chưa Locked; class request Locked không có enrollment hoặc enrollment thuộc class request chưa Locked.
 
 ### 5.2 Kịch bản demo đề xuất
 
@@ -593,7 +630,7 @@ Các path trong bảng tương đối so với `/api/v1`. Core là phạm vi dem
 | GET | /manager/reports/enrollments | Manager | term_id, status? → đăng ký chính thức | Q16–17 |
 | GET | /manager/reports/lecturer-workload | Manager | term_id → số lớp mỗi Lecturer | Q22 |
 
-**CRUD dữ liệu danh mục (Manager):** với mỗi resource `departments`, `courses`, `terms`, `offerings`, `classes`, triển khai `GET /manager/{resource}`, `GET /manager/{resource}/{id}`, `POST /manager/{resource}`, `PATCH /manager/{resource}/{id}`, `DELETE /manager/{resource}/{id}`. DELETE chỉ khi không có dữ liệu phụ thuộc và không phá vỡ lịch sử; nếu không trả 409 RESOURCE_IN_USE. Manager có thể đọc cả dữ liệu Closed/Retired. Student/Lecturer mặc định chỉ thấy catalog Active và offering/lớp Open trong màn hình đăng ký; endpoint lịch sử không áp dụng filter đó.
+**CRUD dữ liệu danh mục (Manager):** với mỗi resource `departments`, `courses`, `terms`, `offerings`, `classes`, triển khai `GET /manager/{resource}`, `GET /manager/{resource}/{id}`, `POST /manager/{resource}`, `PATCH /manager/{resource}/{id}`, `DELETE /manager/{resource}/{id}`. DELETE chỉ khi không có dữ liệu phụ thuộc và không phá vỡ lịch sử; nếu không trả 409 RESOURCE_IN_USE. Manager có thể đọc cả dữ liệu đã đóng (offering/lớp khác Open) và course Inactive. Student/Lecturer mặc định chỉ thấy catalog Active và offering/lớp Open trong màn hình đăng ký; endpoint lịch sử không áp dụng filter đó.
 
 ### 6.3 Contract: authentication và tài khoản
 
@@ -655,7 +692,7 @@ Ví dụ `GET /offerings/21/classes` trả 200:
 }
 ```
 
-Sĩ số là dữ liệu tính tại thời điểm đọc, không phải cam kết giữ chỗ. `lecturer_id`, `lecturer_name` có thể null.
+Sĩ số là dữ liệu tính tại thời điểm đọc, không phải cam kết giữ chỗ. Theo DDL hiện hành, `lecturer_id`, `lecturer_name`, phòng và lịch luôn có giá trị; client vẫn nên chịu được null nếu sau này schema cho phép lớp chưa phân công.
 
 ### 6.5 Contract: giai đoạn chọn học phần
 
@@ -718,7 +755,7 @@ Response 200:
 ```json
 {
   "class_request": {"id":601,"course_request_id":501,"class_id":301,"status":"Locked","selected_at":"2026-09-01T03:00:00Z","locked_at":"2026-09-01T03:05:00Z"},
-  "enrollment": {"id":701,"class_request_id":601,"status":"Enrolled","progress_score":null,"final_score":null,"letter_grade":null}
+  "enrollment": {"id":701,"class_request_id":601,"status":"Verified","progress_score":null,"final_score":null,"letter_grade":null}
 }
 ```
 
@@ -759,7 +796,7 @@ Response 200 (trả đầy đủ class như 6.4; các trường tính toán có 
 Response 200:
 
 ```json
-{"id":701,"class_request_id":601,"status":"Enrolled","progress_score":8.5,"final_score":9.0,"letter_grade":"A"}
+{"id":701,"class_request_id":601,"status":"Verified","progress_score":8.5,"final_score":9.0,"letter_grade":"A"}
 ```
 
 PATCH chỉ cập nhật trường gửi lên; null xóa điểm nháp, bỏ trường thì giữ nguyên. Validate decimal tối đa hai chữ số phần thập phân, trong [0,10], điểm chữ hợp lệ. 403 FORBIDDEN nếu không được phân công lớp; 422 INVALID_SCORE hoặc INVALID_LETTER_GRADE; 409 ENROLLMENT_COMPLETED nếu đã chốt.
@@ -827,14 +864,14 @@ Có thể dùng code NOT_FOUND riêng theo resource như OFFERING_NOT_FOUND; th�
 | Terms | 3–6 |
 | CourseOfferings | 30–80 |
 | CourseClasses | 40–100 |
-| LecturerCourseParticipations | 30–80 |
+| LecturersCourseParticipations | 30–80 |
 | StudentCourseRequests | 100–300 |
 | StudentClassRequests | 70–220, không vượt số course request Locked |
 | StudentEnrollments | 50–180, không vượt số class request và sức chứa |
 
-Các khoảng là mục tiêu, không phải số độc lập; đảm bảo số class request Locked bằng số enrollment. Thứ tự seed: Users, Departments → Students/Lecturers/Managers, Courses, Terms → CourseOfferings, LecturerCourseParticipations → CourseClasses, StudentCourseRequests → StudentClassRequests → StudentEnrollments.
+Các khoảng là mục tiêu, không phải số độc lập; đảm bảo số class request Locked bằng số enrollment. Thứ tự seed: Users, Departments → Students/Lecturers/Managers, Courses, Terms → CourseOfferings, LecturersCourseParticipations → CourseClasses, StudentCourseRequests → StudentClassRequests → StudentEnrollments. Mỗi dòng request phải thỏa CHECK ở mục 4.3; class request chỉ thuộc course request Locked; mỗi class request Locked có đúng một enrollment và ngược lại.
 
-Dữ liệu cần có course Active/Retired, offering và lớp Open/Closed; lớp trống, còn một chỗ, đầy; lecturer có participation nhưng chưa được phân công, lecturer phụ trách nhiều lớp; Student chưa chọn, đã chọn, khóa course chưa chọn lớp, chọn lớp chưa khóa, đã enrollment, đã hoàn tất điểm; một course mở qua nhiều kỳ. Dữ liệu sai chỉ tạo trong test riêng có rollback, không đưa vào seed chuẩn.
+Dữ liệu cần có course Active/Inactive, offering và lớp Open/Closed; lớp trống, còn một chỗ, đầy; lecturer có participation nhưng chưa được phân công, lecturer phụ trách nhiều lớp; Student chưa chọn, đã chọn, khóa course chưa chọn lớp, chọn lớp chưa khóa, đã enrollment, đã hoàn tất điểm; một course mở qua nhiều kỳ. Dữ liệu sai chỉ tạo trong test riêng có rollback, không đưa vào seed chuẩn.
 
 ### 7.2 Checklist kiểm thử
 
@@ -842,7 +879,7 @@ Dữ liệu cần có course Active/Retired, offering và lớp Open/Closed; l�
 | --- | --- | --- |
 | T01 | Trùng email, mã hồ sơ, course_code, tên khoa | UNIQUE từ chối |
 | T02 | Tạo trùng cặp term, offering, class_code, participation hoặc course request | UNIQUE ghép từ chối |
-| T03 | FK không tồn tại, status sai, capacity/credit <= 0 | DDL từ chối |
+| T03 | FK không tồn tại, status sai, capacity <= 0 hoặc > 800, credits < 0 hoặc > 5 | DDL từ chối |
 | T04 | Tạo user và profile thất bại ở bước sau | Rollback; không có user mồ côi |
 | T05 | Role không khớp hồ sơ, tài khoản Suspended | Từ chối nghiệp vụ / API |
 | T06 | Lecturer không có participation hoặc không Active được phân công | 409; class không đổi |
@@ -850,9 +887,9 @@ Dữ liệu cần có course Active/Retired, offering và lớp Open/Closed; l�
 | T08 | Student chọn course trùng hoặc offering Closed | 409 |
 | T09 | Khóa course theo term | Không ảnh hưởng kỳ khác; gọi lại an toàn |
 | T10 | Chọn lớp khi course request chưa Locked hoặc lớp sai offering | 409; không tạo class request |
-| T11 | Tạo class request thứ hai cho cùng course request | 409; UNIQUE bảo vệ |
+| T11 | Tạo class request thứ hai cho cùng course request | 409 CLASS_ALREADY_SELECTED; service bảo vệ (DDL không có UNIQUE `course_request_id`) |
 | T12 | Đổi lớp khi Selected | Thành công; không tăng sĩ số |
-| T13 | Khóa class request hợp lệ | Locked + đúng một enrollment |
+| T13 | Khóa class request hợp lệ | Locked + đúng một enrollment Verified, `course_request_id` khớp cha |
 | T14 | Hai transaction cạnh tranh một chỗ cuối | Một thành công, một CLASS_FULL |
 | T15 | Insert enrollment lỗi sau khi update class request | Rollback cả hai thao tác |
 | T16 | Gọi lock hai lần cùng request | Cùng enrollment; không trùng |
@@ -866,6 +903,7 @@ Dữ liệu cần có course Active/Retired, offering và lớp Open/Closed; l�
 | T24 | Lớp không có enrollment nhưng có nhiều request nháp | Sĩ số 0 |
 | T25 | Đóng lớp/offering hoặc retire course đã có enrollment | Lịch sử vẫn truy vấn được |
 | T26 | Q25 kiểm tra bất thường trên seed chuẩn | 0 dòng |
+| T27 | Request `selected_at` NULL; status Cancelled; Selected có `locked_at`; Locked thiếu `locked_at` hoặc `locked_at < selected_at` (cả hai bảng request) | DDL từ chối |
 
 Test đồng thời T14 phải dùng hai connection/session thực tế, không chỉ gọi tuần tự. Kiểm tra cả response API lẫn dữ liệu sau commit/rollback.
 
@@ -899,7 +937,9 @@ Test đồng thời T14 phải dùng hai connection/session thực tế, không 
 
 | Vấn đề | Giải pháp / giới hạn |
 | --- | --- |
-| Ảnh ERD không thể hiện đầy đủ UNIQUE ghép, DEFAULT, IDENTITY, CHECK | Xác nhận mục 4.3 trước khi chốt DDL. |
+| Ảnh ERD không thể hiện đầy đủ UNIQUE ghép, DEFAULT, IDENTITY, CHECK | Đã chốt giữ DDL hiện hành (mục 1.5); ảnh ERD chỉ còn là thiết kế logic. |
+| DDL không có UNIQUE `StudentClassRequests.course_request_id` và `StudentEnrollments.class_request_id`; có cột dư `student_id`, `course_request_id` | Service khóa course request cha và kiểm tra trước khi ghi (BR-12, BR-14); Q25 phát hiện dữ liệu lệch. Nếu muốn DB tự bảo vệ, cần đề xuất thêm UNIQUE riêng và được duyệt. |
+| Quy trình chuyển sang Studying, Dropped và ngữ nghĩa Ongoing, Close chưa có | Giữ Proposed; API không tạo các giá trị này. Đã chốt Dropped vẫn chiếm chỗ (BR-15). |
 | Participation chưa xác định ai tạo và có duyệt hay không | Demo đề xuất Manager quản lý; bảng chỉ lưu quan hệ, không lưu trạng thái hoặc lịch sử phê duyệt. |
 | Hai giai đoạn không có cửa sổ đăng ký và trạng thái khóa cấp kỳ | Dùng Open/Closed và khóa từng request; nếu cần đóng giai đoạn độc lập thì phải bổ sung thiết kế. |
 | Chọn lớp có giữ chỗ hay không | Demo chọn không giữ chỗ, chỉ khóa lớp mới tạo enrollment; cần thống nhất với yêu cầu thực tế. |

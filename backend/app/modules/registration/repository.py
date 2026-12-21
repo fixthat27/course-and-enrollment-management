@@ -178,24 +178,22 @@ def get_enrollments_for_requests(cursor, course_request_id, class_request_id):
 
 
 def count_class_enrollments(cursor, class_id):
-    """Count Verified, Studying and Completed enrollments separately from Dropped rows.
+    """Count the class's enrollments of every status, because Dropped and Completed keep their seats.
 
     Args:
         cursor: Open ODBC cursor owned by the caller's transaction.
         class_id: Class primary key.
 
     Returns:
-        An (occupied, dropped) pair for this class.
+        The number of occupied seats in this class.
     """
     cursor.execute("""
-        SELECT COUNT(CASE WHEN e.status IN ('Verified', 'Studying', 'Completed') THEN 1 END),
-               COUNT(CASE WHEN e.status = 'Dropped' THEN 1 END)
+        SELECT COUNT(e.id)
         FROM dbo.StudentEnrollments e
         JOIN dbo.StudentClassRequests xr ON xr.id = e.class_request_id
         WHERE xr.class_id = ?
     """, class_id)
-    occupied, dropped = cursor.fetchone()
-    return occupied, dropped
+    return cursor.fetchone()[0]
 
 
 CLASS_OUTPUT = """

@@ -1,9 +1,4 @@
-import logging
-
 from app.modules.registration.exceptions import RegistrationError, integrity_error, not_found
-
-
-logger = logging.getLogger(__name__)
 
 
 def require_active_student(account):
@@ -101,11 +96,7 @@ def require_open_class(class_row):
         raise RegistrationError("CLASS_CLOSED", "Class is closed for registration.", 409)
 
 
-def validate_capacity(class_row, occupied, dropped):
-    class_id = class_row["id"]
+def validate_capacity(class_row, occupied):
+    # Every enrollment status occupies a seat; Dropped does not free it (team decision 2026-12-08).
     if occupied >= class_row["capacity"]:
-        raise RegistrationError("CLASS_FULL", "Class is full.", 409, class_id=class_id)
-    if occupied + dropped >= class_row["capacity"]:
-        # The team has not decided whether a Dropped enrollment frees a seat.
-        logger.warning("Capacity for class %s depends on how Dropped enrollments are counted", class_id)
-        raise RegistrationError("INTERNAL_ERROR", "Class capacity could not be verified.", 500)
+        raise RegistrationError("CLASS_FULL", "Class is full.", 409, class_id=class_row["id"])
