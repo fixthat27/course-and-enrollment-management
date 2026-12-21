@@ -1,3 +1,4 @@
+from app.modules.courses.offerings.repository import get_course_offering_by_id
 from . import repository as feature_repository
 from app.modules.registration import repository
 from app.modules.registration.exceptions import (
@@ -5,6 +6,7 @@ from app.modules.registration.exceptions import (
     delete_guard,
     duplicate_selection,
     integrity_error,
+    not_found,
 )
 from app.modules.registration.service import (
     check_class_availability,
@@ -74,3 +76,10 @@ def delete_class_request(student_id, request_id):
         with delete_guard():
             if not feature_repository.delete_class_request(cursor, request_id):
                 raise integrity_error("Class request changed during removal", course_request["id"])
+
+
+def list_offering_classes(offering_id, user, limit, offset):
+    """Distinguish missing offerings from a valid empty schedule."""
+    if get_course_offering_by_id(offering_id) is None:
+        raise not_found("Offering")
+    return feature_repository.offering_class_page(offering_id, user["role"].casefold() == "manager", limit, offset)

@@ -58,6 +58,10 @@ def lock_class_request(student_id, request_id):
         check_lock_timestamps(request, course_request["id"])
         check_offering_eligibility(offering)
         check_class_availability(cursor, class_row)
+        if any(class_row.get(key) is None for key in ("day_of_week", "start_time", "end_time")):
+            raise RegistrationError("SCHEDULE_CONFLICT", "Class schedule is incomplete.", 409)
+        if feature_repository.has_schedule_conflict(cursor, student_id, offering["term_id"], class_row):
+            raise RegistrationError("SCHEDULE_CONFLICT", "Class overlaps an enrollment in this term.", 409)
         locked = feature_repository.lock_class_request(cursor, request_id)
         if locked is None:
             raise integrity_error("Class request changed during locking", course_request["id"])

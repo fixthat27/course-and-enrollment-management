@@ -1,3 +1,4 @@
+import { classActions } from "./registration.js";
 import { api } from "./api.js";
 import { button, element, field, notice, numericId, roles, statuses, submitOnce, table, termFilter } from "./ui.js";
 
@@ -50,12 +51,18 @@ export function listView(root, screen, signal, editUser) {
   let loading = false;
   form.append(...screen.filters.map(args => field(...args)), button("Search", null, true));
   root.append(form, results);
+  let offsetShown = 0;
+  const actions = screen === screens.courses || screen === screens.classes
+    ? classActions(root, signal, () => load(offsetShown)) : null;
   const columns = [...screen.columns];
+  if (actions) columns.push(["Registration", actions.render]);
   if (screen === screens.users) columns.push(["Actions", r => button("View / Edit", () => editUser(r.id))]);
 
   async function load(offset = 0) {
     if (loading) return;
     loading = true;
+    actions?.clear();
+    offsetShown = offset;
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
     results.replaceChildren(notice("Loading records…"));
