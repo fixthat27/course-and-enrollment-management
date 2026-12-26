@@ -1,54 +1,213 @@
 import { api } from "./api.js";
-import { button, element, field, notice, numericId } from "./ui.js";
+import { button, element, field, notice, submitOnce, table } from "./ui.js";
 
-export const managementActions = {
-  catalog: ["Create course"],
-  offerings: ["Create offering"],
-  lookup: ["Create term", "Assign lecturer to courses"],
+export const managedResources = {
+  catalog: ["courses", "course"],
+  offerings: ["offerings", "offering"],
+  sections: ["classes", "class"],
+  departments: ["departments", "department"],
+  terms: ["terms", "term"],
 };
 
-// These forms describe the current catalog schemas. Saving requires a Manager-protected route.
-export async function managementForm(root, action, signal, back) {
-  const form = element("form", "panel");
-  const grid = element("div", "form-grid");
-  const controls = element("div", "actions");
-  const save = button("Save", null, true);
-  save.disabled = true;
-  controls.append(save, button("Back", back));
-  const term = action === "Create term";
-  form.append(notice(term ? "Saving is unavailable because the API does not support creating terms."
-    : "Saving is disabled until the API enforces Manager permissions."), grid, controls);
-  form.addEventListener("submit", event => event.preventDefault());
-  root.append(form);
-  const requiredId = { ...numericId, required: true };
-  if (term) {
-    grid.append(field("academic_year", "Academic year", { type: "number", min: 1930, max: 2100, required: true }),
-      field("semester", "Semester", { options: ["1", "2", "3"] }));
-  } else if (action === "Create course") {
-    grid.append(field("course_code", "Course code", { maxLength: 10, required: true }),
-      field("title", "Course title", { maxLength: 255, required: true }),
-      field("department_id", "Department ID", requiredId),
-      field("credits", "Credits", { type: "number", min: 0, max: 5, required: true }),
-      field("description", "Description", { maxLength: 500 }),
-      field("status", "Status", { options: ["Active", "Inactive"] }));
-  } else {
-    const offering = action === "Create offering";
-    const courseField = field("course_id", offering ? "Course" : "Courses", { options: [] });
-    const select = courseField.querySelector("select");
-    select.multiple = !offering;
-    select.disabled = true;
-    grid.append(courseField);
-    if (offering) grid.append(field("term_id", "Term ID", requiredId), field("status", "Status", { options: ["Open", "Closed"] }));
-    else grid.prepend(field("lecturer", "Lecturer full name", { maxLength: 255, required: true }));
-    const loading = notice("Loading courses…");
-    grid.after(loading);
+export function managementTools(root, key, open) {
+  const [, label] = managedResources[key];
+  const create = button("＋ Create " + label, () => open("Create " + label), true);
+  create.classList.add("mb-3");
+  root.append(create);
+  return row => {
+    const tools = element("div", "d-flex flex-wrap gap-2");
+    tools.append(button("Edit", () => open("Edit " + label, row.id)));
+    if (key === "catalog") tools.append(button("Lecturers", () => open("Course lecturers", row.id)));
+    if (key === "sections") tools.append(button("Assign", () => open("Assign lecturer", row.id)));
+    return tools;
+  };
+}
+
+// Selector values are database IDs. Display labels may legitimately repeat.
+async function choices(path, signal, filters = {}) {
+  const rows = [];
+  let page;
+  do {
+    page = await api(path, { signal, query: { ...filters, limit: 100, offset: rows.length } });
+    rows.push(...page.items);
+  } while (page.items.length && rows.length < page.total);
+  return rows;
+}
+
+function selectOptions(select, options, selected, prompt) {
+  select.replaceChildren(new Option(options.length ? prompt : "No available options", ""));
+  for (const [id, label] of options) select.add(new Option(label, id));
+  select.value = selected ?? "";
+}
+
+const lecturerLabel = row => row.full_name + " · " + (row.lecturer_code ?? row.profile_code ?? row.id);
+const courseLabel = row => row.course_code + " · " + (row.title ?? row.course_name);
+const termLabel = row => row.academic_year + " · Semester " + row.semester;
+const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+async function participation(root, course, signal, back) {
+  const path = "/manager/courses/" + course.id + "/lecturers";
+  const participants = await choices(path, signal);
+  const lecturers = await choices("/manager/users", signal, { role: "Lecturer", status: "Active" });
+  const form = element("form", "filters panel");
+  const list = field("lecturer_id", "Active lecturer", { options: [], required: true });
+  const eligible = lecturers.filter(l => !participants.some(p => p.lecturer_id === l.id));
+  selectOptions(list.querySelector("select"), eligible.map(l => [l.id, lecturerLabel(l)]), null, "Choose a lecturer");
+  const feedback = element("div");
+  const save = button("Add lecturer", null, true);
+  save.disabled = !eligible.length;
+  form.append(list, save, button("Back", () => back()));
+  async function change(method, id) {
+    root.inert = true;
     try {
-      const courses = await api("/courses", { signal });
-      for (const course of courses) select.add(new Option(course.course_code + " · " + course.title, course.id));
-      if (courses.length) {
-        select.disabled = false;
-        loading.remove();
-      } else loading.textContent = "The catalog is empty.";
-    } catch (error) { if (!signal.aborted) loading.replaceWith(notice(error.message, true)); }
+      const adding = method === "POST";
+      await api(adding ? path : path + "/" + id, { method, signal, body: adding ? { lecturer_id: id } : undefined });
+      if (!signal.aborted) await participation(root, course, signal, back);
+    } catch (error) {
+      if (!signal.aborted) feedback.replaceChildren(notice(error.message, true));
+    } finally { root.inert = false; }
+  }
+  submitOnce(form, () => change("POST", Number(form.elements.lecturer_id.value)));
+  root.replaceChildren(element("h2", "h5 mb-3", courseLabel(course)), form, feedback,
+    table([["Code", "lecturer_code"], ["Lecturer", "full_name"], ["Status", "account_status"],
+      ["Eligible", r => r.eligible ? "Yes" : "No"], ["Action", r => button("Remove", () => {
+        if (confirm("Remove " + r.full_name + " from this course?")) change("DELETE", r.lecturer_id);
+      })]], participants));
+}
+
+export async function managementForm(root, key, id, action, signal, back) {
+  const [resource, label] = managedResources[key];
+  const path = "/manager/" + resource + (id ? "/" + id : "");
+  const assigning = action === "Assign lecturer";
+  const cancel = button("Back", () => back());
+  const feedback = element("div", "mt-3");
+  root.append(notice("Loading " + label + "…"));
+  try {
+    const row = id ? await api(path, { signal }) : {};
+    if (action === "Course lecturers") {
+      await participation(root, row, signal, back);
+      return;
+    }
+    const form = element("form", "panel");
+    const grid = element("div", "form-grid");
+    const controls = element("div", "actions");
+    const save = button(assigning ? "Assign lecturer" : "Save " + label, null, true);
+    controls.append(save, cancel);
+    form.append(grid, controls, feedback);
+
+    function add(name, caption, config = {}) {
+      const item = field(name, caption, { required: true, value: row[name], ...config });
+      grid.append(item);
+      return item.querySelector("input, select");
+    }
+    function select(name, caption, values) {
+      const input = add(name, caption, { options: [] });
+      selectOptions(input, values, row[name], "Choose " + caption.toLowerCase());
+      return input;
+    }
+    function status(options) {
+      if (row.status && !options.includes(row.status)) options.unshift(row.status);
+      add("status", "Status", { options });
+    }
+
+    if (key === "departments") {
+      add("name", "Department name", { maxLength: 150 });
+      add("email", "Contact email (optional)", { type: "email", maxLength: 255, required: false });
+    } else if (key === "terms") {
+      add("academic_year", "Academic year", { type: "number", min: 1930, max: 2100 });
+      add("semester", "Semester", { options: ["1", "2", "3"] });
+    } else if (key === "catalog") {
+      const departments = await choices("/departments", signal);
+      add("course_code", "Course code", { maxLength: 10 });
+      add("title", "Course title", { maxLength: 255 });
+      select("department_id", "Department", departments.map(d => [d.id, d.name]));
+      add("credit", "Credits", { type: "number", min: row.credit === 0 ? 0 : 1, max: 5 });
+      add("description", "Description (optional)", { maxLength: 500, required: false });
+      status(["Active", "Inactive"]);
+    } else if (key === "offerings") {
+      const courses = await choices("/manager/courses", signal);
+      const terms = await choices("/terms", signal);
+      select("course_id", "Course", courses.filter(c => c.status === "Active" || c.id === row.course_id)
+        .map(c => [c.id, courseLabel(c)]));
+      select("term_id", "Term", terms.map(t => [t.id, termLabel(t)]));
+      status(["Open", "Closed"]);
+    } else if (key === "sections") {
+      const offerings = await choices("/manager/offerings", signal);
+      const offering = select("offering_id", "Offering", offerings.map(o => [o.id, courseLabel(o) + " · " + termLabel(o)]));
+      offering.disabled = assigning || row.enrolled_count > 0;
+      if (assigning || !id) {
+        const lecturer = select("lecturer_id", "Lecturer", []);
+        let version = 0;
+        async function refresh() {
+          const current = ++version;
+          const parent = offerings.find(o => o.id === Number(offering.value));
+          save.disabled = true;
+          lecturer.replaceChildren(new Option("Select an offering first", ""));
+          feedback.replaceChildren();
+          if (!parent) return;
+          try {
+            const people = await choices("/manager/courses/" + parent.course_id + "/lecturers", signal);
+            if (version !== current || signal.aborted) return;
+            const options = people.filter(p => p.eligible).map(p => [p.lecturer_id, lecturerLabel(p)]);
+            selectOptions(lecturer, options, row.lecturer_id, "Choose a lecturer");
+            save.disabled = !options.length || row.enrolled_count > 0;
+            if (!options.length) feedback.append(notice("Open Course catalog → Lecturers to add an active participant."));
+          } catch (error) {
+            if (version === current && !signal.aborted) feedback.append(notice(error.message, true));
+          }
+        }
+        offering.addEventListener("change", refresh);
+        await refresh();
+      }
+      if (row.enrolled_count > 0) {
+        form.prepend(notice("This class has enrollments. Its offering, lecturer and weekly schedule are locked."));
+      }
+      if (assigning) {
+        form.prepend(element("h2", "h5", row.class_code + " · " + row.lecturer_name));
+      } else {
+        add("class_code", "Class code", { maxLength: 20 });
+        add("room", "Room", { maxLength: 50 });
+        select("day_of_week", "Day", weekdays.map((day, i) => [i + 1, day])).disabled = row.enrolled_count > 0;
+        for (const [name, caption] of [["start_time", "Start"], ["end_time", "End"]]) {
+          add(name, caption, { type: "time", step: 1, disabled: row.enrolled_count > 0 });
+        }
+        add("capacity", "Capacity", { type: "number", min: Math.max(1, row.enrolled_count ?? 0), max: 800 });
+        status(["Open", "Closed"]);
+      }
+    }
+
+    const initial = Object.fromEntries(new FormData(form));
+    async function send(method, body) {
+      form.inert = true;
+      try {
+        await api(path + (assigning ? "/lecturer" : ""), { method, body, signal });
+        if (!signal.aborted) back(method === "DELETE" ? "Record deleted." : "Changes saved.");
+      } catch (error) {
+        if (!signal.aborted) feedback.replaceChildren(notice(error.message, true));
+      } finally { form.inert = false; }
+    }
+    submitOnce(form, async () => {
+      const body = {};
+      for (const [name, raw] of new FormData(form)) {
+        if (id && !assigning && initial[name] === raw) continue;
+        const numeric = name.endsWith("_id") || ["academic_year", "semester", "credit", "capacity", "day_of_week"].includes(name);
+        body[name] = numeric ? Number(raw) : raw.trim() || null;
+      }
+      if (!Object.keys(body).length) {
+        feedback.replaceChildren(notice("No fields have changed."));
+        return;
+      }
+      await send(assigning ? "PUT" : id ? "PATCH" : "POST", body);
+    });
+    if (id && !assigning) {
+      const remove = button("Delete " + label, () => {
+        if (confirm("Delete this " + label + "? This cannot be undone.")) send("DELETE");
+      });
+      remove.classList.add("ms-auto", "text-danger");
+      controls.append(remove);
+    }
+    if (!signal.aborted) root.replaceChildren(form);
+  } catch (error) {
+    if (!signal.aborted) root.replaceChildren(notice(error.message, true), cancel);
   }
 }
