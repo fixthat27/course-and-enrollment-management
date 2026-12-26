@@ -40,10 +40,19 @@ export const screens = {
     filters: [["q", "Name, email or profile code"], ["role", "Role", { options: ["", ...roles] }],
       ["status", "Status", { options: ["", ...statuses] }]],
     columns: [["ID", "id"], ["Full name", "full_name"], ["Email", "email"], ["Role", "role"], ["Profile code", "profile_code"], status] },
+  departments: { title: "Departments", path: "/manager/departments", paging: "page", filters: [],
+    columns: [["ID", "id"], ["Department", "name"], ["Contact email", "email"]] },
+  terms: { title: "Terms", path: "/manager/terms", paging: "page", filters: [],
+    columns: [["ID", "id"], ["Academic year", "academic_year"], ["Semester", "semester"]] },
+  sections: { title: "Course classes", path: "/manager/classes", paging: "page", filters: [],
+    columns: [["Class", "class_code"], ["Offering ID", "offering_id"], ["Lecturer", "lecturer_name"],
+      ["Day", r => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][r.day_of_week - 1]],
+      ["Time", r => r.start_time.slice(0, 5) + " – " + r.end_time.slice(0, 5)], ["Room", "room"],
+      ["Seats used", r => r.enrolled_count + " / " + r.capacity], status] },
   lookup: { title: "Record lookup" },
 };
 
-export function listView(root, screen, signal, editUser) {
+export function listView(root, screen, signal, editUser, management) {
   const form = element("form", "filters panel");
   const results = element("div");
   const limit = 20;
@@ -51,10 +60,12 @@ export function listView(root, screen, signal, editUser) {
   let loading = false;
   form.append(...screen.filters.map(args => field(...args)), button("Search", null, true));
   root.append(form, results);
+  if (!screen.filters.length) form.hidden = true;
   let offsetShown = 0;
   const actions = screen === screens.courses || screen === screens.classes
     ? classActions(root, signal, () => load(offsetShown)) : null;
   const columns = [...screen.columns];
+  if (management) columns.push(["Actions", management]);
   if (actions) columns.push(["Registration", actions.render]);
   if (screen === screens.users) columns.push(["Actions", r => button("View / Edit", () => editUser(r.id))]);
 

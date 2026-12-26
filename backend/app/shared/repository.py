@@ -72,3 +72,30 @@ def delete_row(table: str, record_id: int) -> bool:
         cursor = connection.cursor()
         cursor.execute(f"DELETE FROM dbo.{table} OUTPUT DELETED.id WHERE id = ?", record_id)
         return cursor.fetchone() is not None
+
+
+def fetch_page(select_sql, limit, offset, *params):
+    """Page a code-owned SELECT with a unique id and retain totals on empty pages.
+
+    Args:
+        select_sql: Static SQL projection with optional parameterized predicates.
+        limit: Maximum rows.
+        offset: Rows to skip in ascending ID order.
+        params: Values bound to the SELECT predicates.
+
+    Returns:
+        Page envelope including the total before pagination.
+    """
+    rows = fetch_all(f"""
+        WITH matches AS ({select_sql}),
+        page_rows AS (
+            SELECT * FROM matches ORDER BY id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+        )
+        SELECT totals.total, p.* FROM (SELECT COUNT(*) AS total FROM matches) totals
+        LEFT JOIN page_rows p ON 1 = 1 ORDER BY p.id
+    """, *params, offset, limit)
+    total = rows[0]["total"]
+    items = rows if rows[0]["id"] is not None else []
+    for row in items:
+        del row["total"]
+    return {"items": items, "total": total, "limit": limit, "offset": offset}

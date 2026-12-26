@@ -122,7 +122,7 @@ Bỏ chọn một request `Selected` là xóa dòng, không có trạng thái Ca
 - **BR-05:** `LecturersCourseParticipations` biểu diễn danh sách giảng viên tham gia/đủ điều kiện giảng dạy một course, độc lập với học kỳ. DDL có UNIQUE `(lecturer_id, course_id)`; không bắt buộc cùng khoa vì ERD không quy định.
 - **BR-06:** Manager chỉ phân công Lecturer có tài khoản Active và có participation cho course của offering chứa lớp. Đường kiểm tra: `CourseClasses → CourseOfferings → Courses → LecturersCourseParticipations`. Theo DDL, `CourseClasses.lecturer_id` NOT NULL: lớp luôn được phân công khi tạo và chỉ có thể đổi sang Lecturer hợp lệ khác, không bỏ phân công.
 - **BR-07:** Không xóa participation nếu còn lớp tham chiếu giảng viên đó cho cùng course (đề xuất bảo toàn tính nhất quán); không đổi giảng viên của lớp đã có enrollment trong phạm vi demo. Lecturer chỉ được xem roster/cập nhật điểm nếu `CourseClasses.lecturer_id` bằng ID tài khoản của mình, không phải chỉ vì có participation.
-- **BR-08:** Participation không có status, term_id, thời điểm gửi hay người duyệt. Không được diễn giải bảng này như lịch sử phê duyệt nguyện vọng. Demo giả định Manager quản lý danh sách participation; nếu Lecturer tự đăng ký tham gia, cần chốt quyền và quy trình riêng. Nếu cần duyệt/từ chối hoặc theo dõi theo kỳ, schema hiện tại chưa đủ.
+- **BR-08:** Participation không có status, term_id, thời điểm gửi hay người duyệt. Không được diễn giải bảng này như lịch sử phê duyệt nguyện vọng. Trong demo, Manager quản lý danh sách participation; nếu Lecturer tự đăng ký tham gia, cần chốt quyền và quy trình riêng. Nếu cần duyệt/từ chối hoặc theo dõi theo kỳ, schema hiện tại chưa đủ.
 
 #### C. Giai đoạn 1 — chọn học phần
 
@@ -136,7 +136,7 @@ Bỏ chọn một request `Selected` là xóa dòng, không có trạng thái Ca
 - **BR-13:** Class request mới có trạng thái Selected. Trước khi khóa, Student có thể đổi class_id (cập nhật selected_at) hoặc xóa request. Kiểm tra lớp Open, offering Open, course Active và còn chỗ tại thời điểm chọn. Kiểm tra lúc chọn chỉ mang tính sơ bộ, không giữ chỗ.
 - **BR-14:** Khóa class request là thao tác xác nhận đăng ký. Trong một transaction: kiểm tra quyền, trạng thái course request, class request, quan hệ offering, trạng thái mở và sức chứa; cập nhật class request thành Locked và locked_at; tạo đúng một `StudentEnrollments(course_request_id, class_request_id)` với status Verified và điểm NULL, trong đó `course_request_id` là course request cha của class request. Nếu bất kỳ bước nào thất bại, rollback toàn bộ. Không cho sửa/xóa class request đã Locked. DDL chỉ có UNIQUE `(course_request_id, class_request_id)`, nên trước khi INSERT service phải kiểm tra không có enrollment nào khớp một trong hai khóa (`course_request_id = ? OR class_request_id = ?`).
 - **BR-15:** Enrollment chính thức được dùng để tính sĩ số, không dùng số class request Selected. Sĩ số tính **mọi** enrollment của lớp (Verified, Studying, Completed, Dropped): Completed và Dropped đều không giải phóng chỗ (quyết định nhóm 2026-12-08). `remaining_seats = capacity - enrolled_count`. Không lưu enrolled_count dư thừa. Lớp đầy trả 409 CLASS_FULL.
-- **BR-16:** Không cho Manager giảm capacity xuống dưới số enrollment chính thức. Khi class đã có request, không chuyển lớp sang offering khác; khi offering đã có lớp/request, không đổi course hoặc term. Các thao tác thay đổi liên quan phải tuân thủ cùng cơ chế transaction như đăng ký.
+- **BR-16:** Không cho Manager giảm capacity xuống dưới số enrollment chính thức. Khi lớp có bất kỳ enrollment nào, kể cả Dropped, không được đổi day_of_week, start_time hoặc end_time (409 RESOURCE_IN_USE). Khi class đã có request, không chuyển lớp sang offering khác; khi offering đã có lớp/request, không đổi course hoặc term. Các thao tác thay đổi liên quan phải tuân thủ cùng cơ chế transaction như đăng ký.
 - **BR-17 (đề xuất):** Chặn trùng lịch trong cùng term khi khóa lớp: cùng day_of_week và `new.start_time < old.end_time AND old.start_time < new.end_time`; không coi hai ca nối tiếp là trùng. DDL bắt buộc lịch NOT NULL nên mọi lớp đã đủ thông tin lịch. Schema chỉ lưu một buổi/tuần cho mỗi lớp, không mô tả lịch nhiều buổi hoặc ngoại lệ theo ngày.
 
 #### E. Điểm và lịch sử học tập
@@ -560,7 +560,7 @@ Kết quả kỳ vọng là 0 dòng. Viết các truy vấn tương tự cho enr
 
 ### 5.2 Kịch bản demo đề xuất
 
-1. Manager mở course trong term, tạo hai lớp, thêm participation và phân công Lecturer. Demo Q03–Q06; thử phân công người không tham gia course và nhận lỗi.
+1. Manager mở course trong term, thêm participation và phân công Lecturer ngay khi tạo từng lớp. Demo Q03–Q06; thử phân công người không tham gia course và nhận lỗi.
 2. Student chọn offering, khóa danh sách theo kỳ. Demo Q07, Q12 và Q13; thử chọn lớp khi course request chưa Locked.
 3. Student chọn lớp, đổi lớp trước khi khóa; số chỗ còn lại chưa thay đổi. Khóa lớp thành công; demo Q08–Q11, Q14 và Q16.
 4. Hai Student cạnh tranh một chỗ cuối: đúng một thành công, người còn lại nhận CLASS_FULL; kiểm tra request thất bại vẫn Selected, không có enrollment mồ côi.
@@ -624,7 +624,7 @@ Các path trong bảng tương đối so với `/api/v1`. Core là phạm vi dem
 | GET | /manager/courses/{id}/lecturers | Manager | → danh sách participation và eligibility | Q05 |
 | POST | /manager/courses/{id}/lecturers | Manager | lecturer_id → participation | BR-05 |
 | DELETE | /manager/courses/{id}/lecturers/{lecturer_id} | Manager | → 204 | BR-07 |
-| PUT | /manager/classes/{id}/lecturer | Manager | lecturer_id (hoặc null để bỏ phân công) → class | BR-06–07 |
+| PUT | /manager/classes/{id}/lecturer | Manager | lecturer_id (bắt buộc, không null) → class | BR-06–07 |
 | GET | /manager/reports/class-capacity | Manager | term_id → sĩ số và chỗ còn | Q10–11 |
 | GET | /manager/reports/course-demand | Manager | term_id → nhu cầu/chuyển đổi | Q12 |
 | GET | /manager/reports/enrollments | Manager | term_id, status? → đăng ký chính thức | Q16–17 |
@@ -675,9 +675,9 @@ Các trường request create (PATCH nhận tập con các trường được ph
 | courses | course_code, title, description?, credit, department_id, status? | code unique, credit > 0, department tồn tại |
 | terms | academic_year, semester | đúng định dạng, cặp duy nhất |
 | offerings | course_id, term_id, status? | course Active khi tạo; cặp duy nhất |
-| classes | offering_id, class_code, room?, day_of_week?, start_time?, end_time?, capacity, status? | offering hợp lệ, mã lớp unique trong offering, lịch hợp lệ, capacity > 0 |
+| classes | offering_id, class_code, lecturer_id, room, day_of_week, start_time, end_time, capacity, status? | offering hợp lệ, mã lớp unique toàn bảng, Lecturer Active có participation, lịch hợp lệ, capacity 1–800 |
 
-`lecturer_id` được cập nhật qua endpoint assignment riêng. Dấu `?` nghĩa là optional; các cột nullable có thể nhận null. Create trả 201 với bản ghi đã tạo và id; PATCH trả 200 với bản ghi mới. Không cho phép đổi FK đã có dữ liệu phụ thuộc theo BR-16. Các trường không nullable hoặc immutable không nhận null.
+Theo quyết định ngày 21/12/2026, `POST /manager/classes` bắt buộc có `lecturer_id` ngay khi tạo theo BR-06. Đổi giảng viên qua PUT assignment riêng, không gửi `lecturer_id` trong PATCH. Dấu `?` nghĩa là optional; các cột nullable có thể nhận null. Create trả 201 với bản ghi đã tạo và id; PATCH trả 200 với bản ghi mới. Không cho phép đổi FK đã có dữ liệu phụ thuộc theo BR-16. Các trường không nullable hoặc immutable không nhận null.
 
 Ví dụ `GET /offerings/21/classes` trả 200:
 
@@ -783,7 +783,7 @@ Response 201:
 {"lecturer_id":201}
 ```
 
-Response 200 (trả đầy đủ class như 6.4; các trường tính toán có thể được bổ sung). 409 LECTURER_NOT_PARTICIPATING, LECTURER_INACTIVE hoặc CLASS_ASSIGNMENT_LOCKED nếu thay đổi assignment khi đã có enrollment. `lecturer_id: null` bỏ phân công nếu còn được phép. PUT cùng giá trị hiện tại là idempotent.
+Response 200 (trả đầy đủ class như 6.4; các trường tính toán có thể được bổ sung). 409 LECTURER_NOT_PARTICIPATING, LECTURER_INACTIVE hoặc CLASS_ASSIGNMENT_LOCKED nếu thay đổi assignment khi đã có enrollment. `lecturer_id: null` trả 422 VALIDATION_ERROR theo BR-06 và DDL. PUT cùng giá trị hiện tại là idempotent.
 
 ### 6.8 Contract: điểm và hoàn tất enrollment
 
@@ -807,12 +807,12 @@ PATCH chỉ cập nhật trường gửi lên; null xóa điểm nháp, bỏ tr�
 
 Các endpoint list dùng envelope ở 6.1. Các field dưới đây là output tối thiểu cho mỗi item; ID và tên được lấy từ JOIN, không phải cột mới trong database.
 
-Riêng `GET /courses/offerings` giữ dạng mảng JSON hiện hành, sắp theo ID offering. GET chi tiết, POST và PATCH trả về một object có cùng các trường như mỗi phần tử trong mảng. `class_count` tính tất cả lớp của offering, kể cả lớp đã đóng, và bằng 0 với offering chưa có lớp.
+Các route tương thích `GET /courses` và `GET /courses/offerings` giữ dạng mảng JSON hiện hành, sắp theo ID của từng tài nguyên. GET chi tiết, POST và PATCH trả về một object có cùng các trường như mỗi phần tử trong mảng. `class_count` tính tất cả lớp của offering, kể cả lớp đã đóng, và bằng 0 với offering chưa có lớp.
 
 | Endpoint / nhóm | Output mỗi item | Điều kiện |
 | --- | --- | --- |
 | /departments | id, name, email | Danh mục |
-| /courses | id, course_code, title, description, credit, department_id, department_name, status | Catalog |
+| /courses | id, course_code, title, description, credits, department_id, department_name, status | Catalog tương thích. API /manager/courses dùng credit và phân trang theo §6.1. |
 | /terms | id, academic_year, semester | Danh mục |
 | /courses/offerings | id, course_id, course_code, course_name, description, credits, department_id, department_name, course_status, term_id, academic_year, semester, term, status, class_count | Các bộ lọc kết hợp bằng AND. Mã, tên học phần và đơn vị tìm theo LIKE không phân biệt hoa thường. Kỳ tìm theo một phần mã năm học và học kỳ (ví dụ 20261). |
 | /student/course-requests | course_request_id, offering_id, course_code, title, status, selected_at, locked_at, class_request_id, class_request_status, class_id, enrollment_id, enrollment_status | Chỉ bản thân; field từ bảng con nullable |
@@ -940,7 +940,7 @@ Test đồng thời T14 phải dùng hai connection/session thực tế, không 
 | Ảnh ERD không thể hiện đầy đủ UNIQUE ghép, DEFAULT, IDENTITY, CHECK | Đã chốt giữ DDL hiện hành (mục 1.5); ảnh ERD chỉ còn là thiết kế logic. |
 | DDL không có UNIQUE `StudentClassRequests.course_request_id` và `StudentEnrollments.class_request_id`; có cột dư `student_id`, `course_request_id` | Service khóa course request cha và kiểm tra trước khi ghi (BR-12, BR-14); Q25 phát hiện dữ liệu lệch. Nếu muốn DB tự bảo vệ, cần đề xuất thêm UNIQUE riêng và được duyệt. |
 | Quy trình chuyển sang Studying, Dropped và ngữ nghĩa Ongoing, Close chưa có | Giữ Proposed; API không tạo các giá trị này. Đã chốt Dropped vẫn chiếm chỗ (BR-15). |
-| Participation chưa xác định ai tạo và có duyệt hay không | Demo đề xuất Manager quản lý; bảng chỉ lưu quan hệ, không lưu trạng thái hoặc lịch sử phê duyệt. |
+| Quản lý participation trong demo | Manager quản lý; bảng chỉ lưu quan hệ, không lưu trạng thái hoặc lịch sử phê duyệt. |
 | Hai giai đoạn không có cửa sổ đăng ký và trạng thái khóa cấp kỳ | Dùng Open/Closed và khóa từng request; nếu cần đóng giai đoạn độc lập thì phải bổ sung thiết kế. |
 | Chọn lớp có giữ chỗ hay không | Demo chọn không giữ chỗ, chỉ khóa lớp mới tạo enrollment; cần thống nhất với yêu cầu thực tế. |
 | UNIQUE giới hạn một class request/course request và một enrollment/class request | Đổi lớp bằng update trước khóa; chưa hỗ trợ lưu lịch sử đổi/hủy/đăng ký lại. |

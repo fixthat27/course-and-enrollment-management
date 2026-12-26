@@ -1,11 +1,12 @@
 """SQL Server queries for courses offerings."""
 
 from app.shared.database.rows import fetch_one_dict
-from app.shared.repository import delete_row, fetch_all, fetch_one, update_row
+from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
 
 
 _OFFERING_SELECT = """
-    SELECT o.id, c.course_code, c.title AS course_name, c.description,
+    SELECT o.id, o.course_id, o.term_id, c.department_id, t.academic_year, t.semester,
+           c.course_code, c.title AS course_name, c.description,
            c.credits, d.name AS department_name, c.status AS course_status,
            t.academic_year * 10 + t.semester AS term,
            o.status, (SELECT COUNT(*) FROM dbo.CourseClasses AS cl
@@ -21,7 +22,8 @@ def get_offerings(
     course_code: str | None = None,
     course_title: str | None = None,
     department_name: str | None = None,
-    term: int | None = None,
+    term: str | None = None,
+    *, open_only=False,
 ) -> list[dict]:
     """Find offerings matching every supplied case-insensitive LIKE fragment.
 
@@ -29,12 +31,13 @@ def get_offerings(
         course_code: Part of the catalog code.
         course_title: Part of the catalog title.
         department_name: Part of the managing department name.
+        open_only: Restrict registration to active courses and open offerings.
         term: Part of the displayed year and semester code, such as 20261.
 
     Returns:
         Matching offering details in offering ID order.
     """
-    conditions = []
+    conditions = ["c.status = 'Active'", "o.status = 'Open'"] if open_only else []
     params = []
     for column, value in (
         ("c.course_code", course_code),
@@ -196,3 +199,16 @@ def patch_offering(cursor, offering_id, changes):
     if updated is None:
         return None
     return _read_written_offering(cursor, offering_id)
+
+
+def list_page(limit, offset):
+    """Read all offerings, including inactive records for the Manager.
+
+    Args:
+        limit: Maximum records.
+        offset: Records to skip in ID order.
+
+    Returns:
+        Page of offerings with a total.
+    """
+    return fetch_page(_OFFERING_SELECT, limit, offset)

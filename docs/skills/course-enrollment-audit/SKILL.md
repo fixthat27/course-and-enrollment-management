@@ -40,7 +40,7 @@ backend/app/
     │   ├── class/             # schedule, capacity and lecturer assignment
     │   └── participation/     # lecturer–course relationship
     ├── facility/
-    │   ├── department/        # no standalone department API currently
+    │   ├── department/        # authenticated directory and Manager CRUD
     │   └── term/
     ├── registration/
     │   ├── course/
@@ -79,6 +79,6 @@ In every `schemas.py`, put one short purpose docstring immediately below each sc
 
 ## 4. Verify progress and define the next milestone
 
-- Run the repository's documented test command with its configured interpreter. Check application import, OpenAPI, response contracts and negative authorization cases. Use an isolated SQL Server fixture for DDL, seed and T-SQL. The courses integration suite uses `COURSE_SQL_TESTS=1` with transactional DDL in local `tempdb`. Verify the target before running it and report skips and limitations. Report diagnostics with temporary changes separately from the checkout baseline.
+- Run the repository's documented test command with its configured interpreter. Check application import, OpenAPI, response contracts and negative authorization cases. Use an isolated SQL Server fixture for DDL, seed and T-SQL. The courses integration suite uses `COURSE_SQL_TESTS=1` with transactional DDL in an empty, dedicated local `CEM_Courses_Test` database. Verify the target before running it and report skips and limitations. Report diagnostics with temporary changes separately from the checkout baseline.
 - Deliver an architecture map; findings ordered by correctness, integrity, authorization, contract and maintainability; coverage by FR and relevant BR/Q/T IDs; a refactoring sequence with preserved behavior and verification per step; and one milestone with prerequisites and acceptance checks. Distinguish implemented code, observed runtime behavior, missing work and decisions awaiting approval.
 - Check the final diff against the requested scope. Revalidate historical findings against the current commit.

@@ -1,13 +1,13 @@
 import { api, session } from "./api.js";
 import { accountForm } from "./accounts.js";
-import { managementActions, managementForm } from "./management.js";
+import { managementTools, managementForm, managedResources } from "./management.js";
 import { button, element, notice, submitOnce } from "./ui.js";
 import { listView, lookupView, screens } from "./views.js";
 
 const menus = {
   student: ["catalog", "offerings", "courses", "classes", "lookup", "history"],
   lecturer: ["roster", "catalog", "offerings", "lookup"],
-  manager: ["users", "catalog", "offerings", "lookup", "roster"],
+  manager: ["users", "departments", "terms", "catalog", "offerings", "sections", "lookup", "roster"],
 };
 const login = document.querySelector("#login");
 const form = document.querySelector("#login-form");
@@ -64,14 +64,14 @@ function page(key, { edit = false, id, success, action } = {}) {
     create.classList.add("mb-3");
     root.append(create);
   }
-  if (role === "manager" && managementActions[key]) {
-    if (action && managementActions[key].includes(action)) {
-      managementForm(root, action, signal, () => page(key));
+  if (role === "manager" && managedResources[key]) {
+    if (action) {
+      managementForm(root, key, id, action, signal, message => page(key, { success: message }));
       return;
     }
-    const controls = element("div", "actions mb-3");
-    for (const label of managementActions[key]) controls.append(button(label, () => page(key, { action: label })));
-    root.append(controls);
+    const tools = managementTools(root, key, (action, id) => page(key, { action, id }));
+    listView(root, screen, signal, null, tools);
+    return;
   }
   if (key === "lookup") lookupView(root, signal, role === "manager");
   else listView(root, screen, signal, userId => page("users", { edit: true, id: userId }));
@@ -93,7 +93,7 @@ async function establishSession() {
     item.addEventListener("click", () => page(key));
     menu.append(item);
   }
-  // The backend already verified this JWT. Its expiry also ends a session on a public catalog screen.
+  // The backend already verified this JWT. Its expiry also ends a session on a catalog screen.
   const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
   clearTimeout(expiry);
   expiry = setTimeout(() => signedOut("Your session has expired. Please sign in again."),

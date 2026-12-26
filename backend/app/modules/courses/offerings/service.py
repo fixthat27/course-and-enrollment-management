@@ -1,7 +1,7 @@
 from . import repository
 from .schemas import CourseOfferingCreate, CourseOfferingUpdate
 from app.modules.courses.validations import require_active_course
-from app.shared.database.transaction import transaction_cursor
+from app.shared.database.transaction import retry_deadlocks, transaction_cursor
 from app.shared.exceptions import CommandError, integrity_errors
 from app.shared.validations import validated_payload
 
@@ -11,9 +11,10 @@ def get_offerings(
     course_title: str | None = None,
     department_name: str | None = None,
     term: str | None = None,
+    *, open_only=False,
 ) -> list[dict]:
     """List offering details across terms, optionally filtered by catalog fields and term code."""
-    return repository.get_offerings(course_code, course_title, department_name, term)
+    return repository.get_offerings(course_code, course_title, department_name, term, open_only=open_only)
 
 
 def list_offerings_by_term(term_id: int, course_id: int | None = None) -> list[dict]:
@@ -33,6 +34,7 @@ def create_course_offering(course_offering_data) -> dict:
         return repository.insert_offering(cursor, values)
 
 
+@retry_deadlocks
 def update_course_offering(course_offering_id: int, changes: dict) -> dict | None:
     values = validated_payload(CourseOfferingUpdate, changes, patch=True)
     with integrity_errors("Course already has an offering in this term"), transaction_cursor() as cursor:
@@ -42,7 +44,8 @@ def update_course_offering(course_offering_id: int, changes: dict) -> dict | Non
         if (values.get("course_id", current.course_id) != current.course_id
                 or values.get("term_id", current.term_id) != current.term_id):
             if repository.has_dependents(cursor, course_offering_id):
-                raise CommandError("Cannot change the course or term of an offering in use")
+                raise CommandError("Cannot change the course or term of an offering in use", "RESOURCE_IN_USE", 409)
+            require_active_course(repository.get_course_status(cursor, values.get("course_id", current.course_id)))
         return repository.patch_offering(cursor, course_offering_id, values)
 
 
@@ -50,3 +53,7 @@ def delete_course_offering(course_offering_id: int) -> bool:
     """Delete an unused offering, returning False for a missing ID."""
     with integrity_errors(deleting=True):
         return repository.delete_course_offering(course_offering_id)
+
+
+def list_page(limit, offset):
+    return repository.list_page(limit, offset)

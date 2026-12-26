@@ -1,14 +1,19 @@
 """SQL Server queries for courses class."""
 
 from app.shared.database.rows import fetch_one_dict
-from app.shared.repository import delete_row, fetch_all, fetch_one, update_row
+from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
 
 
 _CLASS_SELECT = """
     SELECT cl.id, cl.offering_id, cl.class_code, cl.lecturer_id, u.full_name AS lecturer_name,
-           cl.room, cl.day_of_week, cl.start_time, cl.end_time, cl.capacity, cl.status
+           cl.room, cl.day_of_week, cl.start_time, cl.end_time, cl.capacity, cl.status,
+           seats.enrolled_count, cl.capacity - seats.enrolled_count AS remaining_seats
     FROM dbo.CourseClasses AS cl
     LEFT JOIN dbo.Users AS u ON u.id = cl.lecturer_id
+    CROSS APPLY (
+        SELECT COUNT(*) AS enrolled_count FROM dbo.StudentClassRequests r
+        JOIN dbo.StudentEnrollments e ON e.class_request_id = r.id WHERE r.class_id = cl.id
+    ) seats
 """
 
 
@@ -106,7 +111,7 @@ def lock_class(cursor, class_id):
         The stored assignment, capacity and times, or None.
     """
     return cursor.execute("""
-        SELECT offering_id, lecturer_id, capacity, start_time, end_time
+        SELECT offering_id, lecturer_id, capacity, day_of_week, start_time, end_time
         FROM dbo.CourseClasses WITH (UPDLOCK, HOLDLOCK) WHERE id = ?
     """, class_id).fetchone()
 
@@ -165,3 +170,16 @@ def delete_course_class(class_id: int) -> bool:
         True when the class was deleted.
     """
     return delete_row("CourseClasses", class_id)
+
+
+def list_page(limit, offset):
+    """Read all classes, including inactive records for the Manager.
+
+    Args:
+        limit: Maximum records.
+        offset: Records to skip in ID order.
+
+    Returns:
+        Page of classes with a total.
+    """
+    return fetch_page(_CLASS_SELECT, limit, offset)
