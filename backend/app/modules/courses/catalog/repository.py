@@ -2,7 +2,7 @@
 
 from app.shared.database.rows import fetch_one_dict
 from app.shared.database.transaction import transaction_cursor
-from app.shared.repository import delete_row, fetch_all, fetch_one, update_row
+from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
 
 
 _COURSE_FIELDS = ("course_code", "title", "description", "credits", "department_id", "status")
@@ -11,6 +11,7 @@ _COURSE_SELECT = """
         c.id,
         c.course_code,
         c.title,
+        c.department_id,
         d.name AS department_name,
         c.description,
         c.credits,
@@ -19,11 +20,13 @@ _COURSE_SELECT = """
         JOIN dbo.Departments AS d ON c.department_id = d.id
     """
 
+
 def get_all_courses(
     course_code: str | None = None,
     course_title: str | None = None,
     department_name: str | None = None,
     lecturer_name: str | None = None,
+    *, active_only=False, q=None, department_id=None,
 ) -> list[dict]:
     """Search code, title and department with LIKE and apply the optional participation predicate.
 
@@ -31,13 +34,22 @@ def get_all_courses(
         course_code: Optional course code LIKE pattern fragment.
         course_title: Optional title LIKE pattern fragment.
         department_name: Optional department name LIKE pattern fragment.
-        lecturer_name: Optional value bound to the existing lecturer_id predicate.
+        lecturer_name: Exact lecturer name.
+        active_only: Hide inactive courses during registration.
+        q: Course code or title fragment.
+        department_id: Optional exact department.
 
     Returns:
         Matching catalog rows ordered by course ID.
     """
-    conditions = []
+    conditions = ["c.status = 'Active'"] if active_only else []
     params = []
+    if q:
+        conditions.append("(LOWER(c.course_code) LIKE LOWER(?) OR LOWER(c.title) LIKE LOWER(?))")
+        params.extend([f"%{q}%", f"%{q}%"])
+    if department_id is not None:
+        conditions.append("c.department_id = ?")
+        params.append(department_id)
     for column, value in (
         ("c.course_code", course_code),
         ("c.title", course_title),
@@ -62,8 +74,7 @@ def get_all_courses(
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
     return fetch_all(_COURSE_SELECT + where + " ORDER BY c.id", *params)
 
-# Only able to view when the role is Manager
-# TODO: CHECK administrator role for this function and implement on service
+
 def get_courses_by_status(status: str) -> list[dict]:
     """Filter catalog rows by case-insensitive course status.
 
@@ -162,3 +173,16 @@ def delete_course(course_id: int) -> bool:
         True when the course was deleted.
     """
     return delete_row("Courses", course_id)
+
+
+def list_page(limit, offset):
+    """Read all courses, including inactive records for the Manager.
+
+    Args:
+        limit: Maximum records.
+        offset: Records to skip in ID order.
+
+    Returns:
+        Page of courses with a total.
+    """
+    return fetch_page(_COURSE_SELECT, limit, offset)

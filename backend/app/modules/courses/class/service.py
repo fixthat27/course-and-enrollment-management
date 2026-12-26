@@ -2,16 +2,17 @@ from datetime import time
 
 from . import repository
 from ..offerings import repository as offering_repository
-from .schemas import CourseClassCreate, CourseClassUpdate
-from app.modules.courses.repository import lecturers_by_name
+from .schemas import CourseClassCreate, CourseClassUpdate, ManagedClassCreate, ManagedClassPatch
+from app.modules.courses.repository import lecturer_by_id, lecturers_by_name
 from app.modules.courses.utils import class_detail, weekday_number
 from app.modules.courses.validations import (
     active_lecturer_id,
+    require_active_lecturer,
     require_assignment,
     validate_class_enrollments,
     validate_schedule,
 )
-from app.shared.database.transaction import transaction_cursor
+from app.shared.database.transaction import retry_deadlocks, transaction_cursor
 from app.shared.exceptions import CommandError, integrity_errors
 from app.shared.validations import validated_payload
 
@@ -43,38 +44,87 @@ def _class_values(cursor, data: dict) -> dict:
     return values
 
 
-def create_course_class(class_data) -> dict:
+def _check_assignment(cursor, offering_id, lecturer_id):
+    if offering_repository.lock_offering(cursor, offering_id) is None:
+        raise CommandError("Offering not found", "RESOURCE_NOT_FOUND", 404)
+    require_active_lecturer(lecturer_by_id(cursor, lecturer_id))
+    require_assignment(repository.assignment_exists(cursor, offering_id, lecturer_id))
+
+
+def get_managed_class(class_id):
+    return repository.get_course_class_by_id(class_id)
+
+
+def create_course_class(class_data):
     values = validated_payload(CourseClassCreate, class_data)
+    return class_detail(_create_class(values, legacy=True))
+
+
+def create_managed_class(class_data):
+    return _create_class(validated_payload(ManagedClassCreate, class_data))
+
+
+@retry_deadlocks
+def _create_class(values, *, legacy=False):
     with integrity_errors("Class code already exists"), transaction_cursor() as cursor:
-        values = _class_values(cursor, values)
-        require_assignment(repository.assignment_exists(cursor, values["offering_id"], values["lecturer_id"]))
+        if legacy:
+            values = _class_values(cursor, values)
+        validate_schedule(time.fromisoformat(values["start_time"]), time.fromisoformat(values["end_time"]))
+        _check_assignment(cursor, values["offering_id"], values["lecturer_id"])
         class_id = repository.insert_class(cursor, values)
-        return class_detail(repository.read_class(cursor, class_id))
+        return repository.read_class(cursor, class_id)
 
 
 def update_course_class(class_id: int, changes: dict) -> dict | None:
     values = validated_payload(CourseClassUpdate, changes, patch=True)
+    record = _update_class(class_id, values, legacy=True)
+    return class_detail(record) if record else None
+
+
+def update_managed_class(class_id, changes):
+    return _update_class(class_id, validated_payload(ManagedClassPatch, changes, patch=True))
+
+
+def assign_lecturer(class_id, lecturer_id):
+    return _update_class(class_id, {"lecturer_id": lecturer_id})
+
+
+@retry_deadlocks
+def _update_class(class_id, changes, *, legacy=False):
+    """All assignment, schedule and capacity edits validate against the same locked class."""
     with integrity_errors("Class code already exists"), transaction_cursor() as cursor:
         current = repository.lock_class(cursor, class_id)
         if current is None:
             return None
-        values = _class_values(cursor, values)
+        values = _class_values(cursor, changes) if legacy else changes
         offering_id = values.get("offering_id", current.offering_id)
         lecturer_id = values.get("lecturer_id", current.lecturer_id)
         if offering_id != current.offering_id and repository.class_has_requests(cursor, class_id):
-            raise CommandError("Cannot move a class that has student requests")
+            raise CommandError("Cannot move a class that has student requests", "RESOURCE_IN_USE", 409)
         start = time.fromisoformat(values["start_time"]) if "start_time" in values else current.start_time
         end = time.fromisoformat(values["end_time"]) if "end_time" in values else current.end_time
         validate_schedule(start, end)
+        schedule_changed = (start, end, values.get("day_of_week", current.day_of_week)) != (
+            current.start_time, current.end_time, current.day_of_week,
+        )
+        if (schedule_changed or values.get("capacity", current.capacity) < current.capacity
+                or lecturer_id != current.lecturer_id):
+            occupied = repository.count_enrollments(cursor, class_id)
+            validate_class_enrollments(current, values, lecturer_id, occupied)
+            if occupied and schedule_changed:
+                raise CommandError("Cannot reschedule a class with enrollments", "RESOURCE_IN_USE", 409)
         if offering_id != current.offering_id or lecturer_id != current.lecturer_id:
-            require_assignment(repository.assignment_exists(cursor, offering_id, lecturer_id))
-        if values.get("capacity", current.capacity) < current.capacity or lecturer_id != current.lecturer_id:
-            validate_class_enrollments(current, values, lecturer_id, repository.count_enrollments(cursor, class_id))
-        repository.patch_class(cursor, class_id, values)
-        return class_detail(repository.read_class(cursor, class_id))
+            _check_assignment(cursor, offering_id, lecturer_id)
+        if values != {"lecturer_id": current.lecturer_id}:
+            repository.patch_class(cursor, class_id, values)
+        return repository.read_class(cursor, class_id)
 
 
 def delete_course_class(class_id: int) -> bool:
     """Delete an unreferenced class, returning False for a missing ID."""
     with integrity_errors(deleting=True):
         return repository.delete_course_class(class_id)
+
+
+def list_page(limit, offset):
+    return repository.list_page(limit, offset)

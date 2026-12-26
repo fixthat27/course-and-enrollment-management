@@ -30,3 +30,7 @@ def delete_term(term_id: int) -> bool:
     """Delete an unreferenced term, returning False for a missing ID."""
     with integrity_errors(deleting=True):
         return repository.delete_term(term_id)
+
+
+def list_page(limit, offset):
+    return repository.list_page(limit, offset)

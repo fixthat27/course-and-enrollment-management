@@ -1,7 +1,7 @@
 """SQL Server queries for courses participation."""
 
 from app.shared.database.rows import fetch_one_dict
-from app.shared.repository import fetch_one
+from app.shared.repository import fetch_one, fetch_page
 
 
 _PARTICIPATION_SELECT = """
@@ -131,3 +131,43 @@ def delete_participation(cursor, participation_id):
         None.
     """
     cursor.execute("DELETE FROM dbo.LecturersCourseParticipations WHERE id = ?", participation_id)
+
+
+def course_lecturers(course_id, limit, offset):
+    """List participations with account eligibility, including inactive lecturers.
+
+    Args:
+        course_id: Catalog ID.
+        limit: Maximum records.
+        offset: Participations to skip in ID order.
+
+    Returns:
+        Page of lecturers for the course.
+    """
+    return fetch_page("""
+        SELECT p.id, p.id AS participation_id, p.lecturer_id, l.lecturer_code, u.full_name,
+               u.status AS account_status,
+               CAST(CASE WHEN UPPER(u.status) = 'ACTIVE' AND UPPER(u.role) = 'LECTURER'
+                         THEN 1 ELSE 0 END AS bit) AS eligible
+        FROM dbo.LecturersCourseParticipations p
+        JOIN dbo.Lecturers l ON l.id = p.lecturer_id
+        JOIN dbo.Users u ON u.id = l.id
+        WHERE p.course_id = ?
+    """, limit, offset, course_id)
+
+
+def lock_pair(cursor, course_id, lecturer_id):
+    """Serialize removal with assignment for a given lecturer and course.
+
+    Args:
+        cursor: Command cursor.
+        course_id: Catalog ID.
+        lecturer_id: Lecturer primary key.
+
+    Returns:
+        Participation ID or None.
+    """
+    return cursor.execute("""
+        SELECT id FROM dbo.LecturersCourseParticipations WITH (UPDLOCK, HOLDLOCK)
+        WHERE course_id = ? AND lecturer_id = ?
+    """, course_id, lecturer_id).fetchval()

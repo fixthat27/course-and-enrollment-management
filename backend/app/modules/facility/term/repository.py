@@ -2,7 +2,7 @@
 
 from app.shared.database.rows import fetch_one_dict
 from app.shared.database.transaction import transaction
-from app.shared.repository import delete_row, fetch_all, fetch_one, update_row
+from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
 
 
 def get_all_terms() -> list[dict]:
@@ -71,3 +71,16 @@ def delete_term(term_id: int) -> bool:
         True when the term was deleted.
     """
     return delete_row("Terms", term_id)
+
+
+def list_page(limit, offset):
+    """List terms in stable ID order.
+
+    Args:
+        limit: Maximum records.
+        offset: Number to skip.
+
+    Returns:
+        Term page with the full total.
+    """
+    return fetch_page("SELECT id, academic_year, semester FROM dbo.Terms", limit, offset)
