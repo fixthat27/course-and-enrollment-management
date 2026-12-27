@@ -102,7 +102,10 @@ export async function accountForm(root, id, signal, back) {
     const key = selected.toLowerCase() + "_code";
     profileGrid.replaceChildren();
     if (id) {
-      profileGrid.append(field(key, selected + " code", { required: true, maxLength: 20, value: profile[key] }));
+      // Student and lecturer codes are issued once. Only manager codes can change.
+      profileGrid.append(field(key, selected + " code", {
+        required: true, maxLength: 20, value: profile[key], disabled: selected !== "Manager",
+      }));
     }
     if (selected !== "Manager") {
       const item = field("department_id", "Department", {
@@ -135,6 +138,8 @@ export async function accountForm(root, id, signal, back) {
       if (id ? value !== (account[key] ?? null) : value !== null) body[key] = value;
     }
     for (const input of profileGrid.querySelectorAll("input,select")) {
+      // The API rejects the whole PATCH if it contains an issued code, even an unchanged one.
+      if (input.disabled) continue;
       const key = input.name === "profile_status" ? "status" : input.name;
       let value = input.value || null;
       if (value !== null && (input.type === "number" || key === "department_id")) value = Number(value);
