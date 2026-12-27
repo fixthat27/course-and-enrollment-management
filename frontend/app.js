@@ -61,10 +61,12 @@ async function refreshShell() {
     const [term] = await choices("/terms", signal, { is_current: true });
     if (signal.aborted) return;
     currentTerm.textContent = term ? termLabel(term) + " (Current)" : "No current term";
+    // Class requests fills the sidebar with its own course list.
+    if (workspace.dataset.page === "classes") return;
     if (role === "student" && term) await registeredCourses(sidebar, term, signal, () => page("courses"));
     else sidebar.replaceChildren();
   } catch (error) {
-    if (!signal.aborted) sidebar.replaceChildren(element("p", "sidebar-note", "Registered courses are unavailable right now."));
+    if (!signal.aborted && workspace.dataset.page !== "classes") sidebar.replaceChildren(element("p", "sidebar-note", "Registered courses are unavailable right now."));
   }
 }
 window.addEventListener("registration-changed", refreshShell);
@@ -78,6 +80,11 @@ function page(key, { edit = false, id, success, action } = {}) {
   }
   view?.abort();
   view = new AbortController();
+  if (role === "student" && (key === "classes") !== (workspace.dataset.page === "classes")) {
+    sidebar.replaceChildren(element("p", "sidebar-note", "Loading courses…"));
+    sidebar.setAttribute("aria-label", key === "classes" ? "Choose a course to compare classes" : "Registered courses");
+  }
+  workspace.dataset.page = key;
   refreshShell();
   const signal = view.signal;
   const screen = screens[key];
@@ -114,7 +121,7 @@ function page(key, { edit = false, id, success, action } = {}) {
   }
   const editUser = userId => page("users", { edit: true, id: userId });
   if (role === "student" && ["courses", "classes", "offerings", "schedule"].includes(key)) {
-    registrationView(root, key, signal);
+    registrationView(root, key, signal, { head, sidebar });
   } else if (key === "history") historyView(root, signal);
   else if (key === "teaching" || key === "old") lecturerView(root, signal, key === "teaching");
   else if (key === "archive") archiveView(root, signal, editUser);
