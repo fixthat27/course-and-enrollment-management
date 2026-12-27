@@ -14,4 +14,4 @@ def create_access_token(subject: str | int, expires_delta: timedelta | None = No
 
 
 def decode_access_token(token: str) -> dict:
-    return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"require_exp": True})

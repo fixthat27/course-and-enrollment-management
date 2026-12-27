@@ -115,7 +115,7 @@ Missing objects can cause HTTP 500 on registration, history, directory or teachi
 
 ### 2. Backend
 
-Create a `.env` in `backend/` based on `.env.example`:
+Copy the repository's `.env.example` to `.env` in the repository root:
 
 ```
 DB_SERVER=localhost\SQLEXPRESS
@@ -124,12 +124,19 @@ DB_DRIVER=ODBC Driver 18 for SQL Server
 DB_TRUST_SERVER_CERTIFICATE=yes
 DB_WINDOWS_AUTH=true
 
-SECRET_KEY=<change-me-in-production>
+SECRET_KEY=
 ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 ```
 
-Install dependencies and run:
+For a local demo, an empty or missing key or the old example value generates a random key per process. Restarting the backend invalidates those sessions. For multiple workers or persistent sessions, run `python -c "import secrets; print(secrets.token_urlsafe(32))"` once and store the result as `SECRET_KEY` in the private environment shared by those workers. Keep it out of Git.
+
+#### Basic security checks
+
+- SQL Injection (slide deck 5, p. 10). Bind values with pyodbc placeholders such as `WHERE u.email = ?`. Choose column names and sort orders from fixed server-side lists.
+- SQL Server permissions (slide deck 11, pp. 29 and 36). Run [security_permissions.sql](database/tests/security_permissions.sql) as the backend login in the application database. Check that all three flags are zero. With Windows authentication, the backend uses the account running the process. Use a dedicated account with a custom role granting only the required reads, writes and procedure calls. Reserve administrative accounts for setup. The existing `cem_directory_reader` role covers only directory access.
+
+#### Install dependencies and run
 
 ```powershell
 cd backend
@@ -293,7 +300,7 @@ Class requests use `course_offering_id`, a lecturer name, an English weekday and
 | `DB_DRIVER` | `ODBC Driver 18 for SQL Server` | ODBC driver name |
 | `DB_TRUST_SERVER_CERTIFICATE` | `yes` | Trust server certificate |
 | `DB_WINDOWS_AUTH` | `true` | Use Windows integrated auth |
-| `SECRET_KEY` | `change-me-in-production` | JWT signing key |
+| `SECRET_KEY` | Random per process | JWT signing key |
 | `ALGORITHM` | `HS256` | JWT algorithm |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token TTL |
 
