@@ -64,6 +64,22 @@ ALTER TABLE dbo.Courses
         CHECK (status IN ('Active', 'Inactive'));
 GO
 
+ALTER TABLE dbo.Terms WITH CHECK ADD
+    CONSTRAINT CK_Terms_CourseWindow CHECK (
+        (course_reg_start IS NULL AND course_reg_end IS NULL) OR
+        (course_reg_start IS NOT NULL AND course_reg_end IS NOT NULL AND course_reg_end > course_reg_start)
+    ),
+    CONSTRAINT CK_Terms_ClassWindow CHECK (
+        (class_reg_start IS NULL AND class_reg_end IS NULL) OR
+        (class_reg_start IS NOT NULL AND class_reg_end IS NOT NULL AND class_reg_end > class_reg_start)
+    );
+
+ALTER TABLE dbo.Courses WITH CHECK ADD CONSTRAINT CK_Courses_Weights CHECK (
+    progress_weight BETWEEN 0 AND 1 AND final_weight BETWEEN 0 AND 1
+    AND progress_weight + final_weight = 1.00
+);
+GO
+
 ALTER TABLE dbo.CourseOfferings
     ADD CONSTRAINT CK_CourseOfferings_Status
         CHECK (status IN ('Open', 'Ongoing', 'Close', 'Closed'));

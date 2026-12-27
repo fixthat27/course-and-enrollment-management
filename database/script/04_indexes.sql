@@ -75,3 +75,17 @@ GO
 CREATE NONCLUSTERED INDEX IX_StudentEnrollments_Status
 ON dbo.StudentEnrollments(status);
 GO
+
+-- Current term, registration joins and reporting paths
+CREATE UNIQUE INDEX UX_Terms_Current ON dbo.Terms(is_current) WHERE is_current = 1;
+CREATE INDEX IX_Offerings_TermStatus ON dbo.CourseOfferings(term_id, status) INCLUDE (course_id);
+CREATE INDEX IX_Classes_Lecturer ON dbo.CourseClasses(lecturer_id, offering_id)
+    INCLUDE (class_code, capacity, status, day_of_week, start_time, end_time, room);
+CREATE INDEX IX_CourseRequests_Offering ON dbo.StudentCourseRequests(offering_id, status) INCLUDE (student_id);
+CREATE INDEX IX_ClassRequests_CourseRequest ON dbo.StudentClassRequests(course_request_id)
+    INCLUDE (student_id, class_id, status, locked_at);
+CREATE INDEX IX_ClassRequests_Class ON dbo.StudentClassRequests(class_id, status)
+    INCLUDE (course_request_id, student_id);
+CREATE INDEX IX_Enrollments_ClassRequest ON dbo.StudentEnrollments(class_request_id)
+    INCLUDE (course_request_id, status, progress_score, final_score, letter_grade);
+GO

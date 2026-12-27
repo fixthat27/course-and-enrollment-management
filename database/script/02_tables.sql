@@ -84,6 +84,11 @@ CREATE TABLE dbo.Terms (
 
     academic_year INT NOT NULL,
     semester INT NOT NULL,
+    is_current BIT NOT NULL CONSTRAINT DF_Terms_Current DEFAULT 0,
+    course_reg_start DATETIME2 NULL,
+    course_reg_end DATETIME2 NULL,
+    class_reg_start DATETIME2 NULL,
+    class_reg_end DATETIME2 NULL,
 
     CONSTRAINT UQ_Terms_AcademicYear_Semester
         UNIQUE (academic_year, semester)
@@ -97,6 +102,8 @@ CREATE TABLE dbo.Courses (
     title NVARCHAR(255) NOT NULL,
     description NVARCHAR(MAX) NULL,
     credits INT NOT NULL,
+    progress_weight DECIMAL(3,2) NOT NULL,
+    final_weight DECIMAL(3,2) NOT NULL,
     department_id INT NOT NULL
         CONSTRAINT FK_Courses_Departments FOREIGN KEY REFERENCES dbo.Departments(id),
     status VARCHAR(20) NOT NULL
