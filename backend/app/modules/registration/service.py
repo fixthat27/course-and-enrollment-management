@@ -31,6 +31,20 @@ def student_write(student_id):
         yield cursor
 
 
+@contextmanager
+def consistent_student_records(student_id):
+    """Hold the student row while reading official records, and refuse to serve broken links.
+
+    Registration writes take the same row exclusively, so none can commit between the check and the read.
+    """
+    with closing(get_connection()) as connection, closing(connection.cursor()) as cursor:
+        _check_student(cursor, student_id)
+        course_request_id = repository.inconsistent_enrollment_link(cursor, student_id)
+        if course_request_id is not None:
+            raise integrity_error("Official enrollment links are inconsistent", course_request_id)
+        yield
+
+
 def owned_course_request(cursor, student_id, request_id):
     request = repository.get_owned_course_request(cursor, student_id, request_id)
     if request is None:

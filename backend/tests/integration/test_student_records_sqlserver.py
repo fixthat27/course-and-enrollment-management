@@ -2,8 +2,18 @@
 
 Uses the same disposable database, opt-in flag and committed fixtures as the registration suite.
 """
+from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
+import pytest
+
+from app.main import app
+from app.modules.identity.auth.tokens import create_access_token
+from app.modules.registration import service
 from app.modules.registration.confirmation.service import lock_class_request, lock_course_requests
 from app.modules.registration.course.service import create_course_request
+from app.shared import repository as shared_repository
+from app.shared.database.connection import get_connection
 from app.shared.database.transaction import transaction_cursor
 from test_course_requests_sqlserver import execute, get
 from test_registration_sqlserver import classes, offering, pytestmark, section, term  # noqa: F401
@@ -74,3 +84,55 @@ def test_transcript_view_matches_enrollments_and_seed_integrity(term):
         """).fetchone()
         assert listed == stored
         assert cursor.execute("SELECT * FROM dbo.vw_IntegrityIssues").fetchall() == []
+
+
+@pytest.fixture
+def rollback(term, monkeypatch):  # noqa: F811
+    """Serve reads from one uncommitted transaction so corrupted links never reach other tests."""
+    connection = get_connection()
+    session = Mock()
+    session.cursor = connection.cursor
+    monkeypatch.setattr(service, "get_connection", lambda: session)
+    monkeypatch.setattr(shared_repository, "get_connection", lambda: session)
+    yield connection.cursor()
+    connection.rollback()
+    connection.close()
+
+
+def records(student):
+    """Return the enrollment IDs or the error code of both endpoints for seed term 2."""
+    client = TestClient(app, headers={"Authorization": f"Bearer {create_access_token(student)}"})
+    results = []
+    for path in ("history", "schedule"):
+        response = client.get(f"/api/v1/student/{path}", params={"term_id": 2})
+        body = response.json()
+        if response.status_code == 200:
+            results.append(sorted(item["enrollment_id"] for item in body["items"]))
+        else:
+            assert set(body) == {"error"}
+            results.append((response.status_code, body["error"]["code"]))
+    return results
+
+
+BROKEN = [(500, "DATA_INTEGRITY_ERROR")] * 2
+
+
+# Seed enrollments 100 to 103 belong to student 16 and 104 to 107 to student 17. Student 45 has none.
+@pytest.mark.parametrize("corruption,blocked", [
+    ("""UPDATE dbo.StudentEnrollments SET class_request_id = CASE id WHEN 100 THEN 104 ELSE 100 END
+        WHERE id IN (100, 104)""", {16, 17}),
+    ("UPDATE dbo.StudentClassRequests SET student_id = 45 WHERE id = 100", {16, 45}),
+    ("UPDATE dbo.StudentClassRequests SET class_id = 25 WHERE id = 100", {16}),
+    ("UPDATE dbo.StudentClassRequests SET status = 'Selected', locked_at = NULL WHERE id = 100", {16}),
+    ("UPDATE dbo.StudentCourseRequests SET status = 'Selected', locked_at = NULL WHERE id = 100", {16}),
+    ("DELETE dbo.StudentEnrollments WHERE id = 100", {16}),
+    ("""INSERT dbo.StudentClassRequests (course_request_id, student_id, class_id, status, selected_at)
+        VALUES (100, 16, 25, 'Selected', SYSUTCDATETIME())""", {16}),
+], ids=["swapped", "student", "offering", "class-selected", "course-selected", "missing", "sibling"])
+def test_broken_links_block_only_the_affected_students(rollback, corruption, blocked):
+    valid = {16: [[100, 101, 102, 103]] * 2, 17: [[104, 105, 106, 107]] * 2, 18: [[108, 109, 110, 111]] * 2, 45: [[], []]}
+    assert {student: records(student) for student in valid} == valid
+    rollback.execute(corruption)
+    assert {student: records(student) for student in valid} == {
+        student: BROKEN if student in blocked else rows for student, rows in valid.items()
+    }

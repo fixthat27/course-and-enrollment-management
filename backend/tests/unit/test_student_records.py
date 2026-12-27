@@ -1,7 +1,7 @@
 """HTTP contract of the student schedule and history. SQL behavior is covered by the integration suite."""
 from datetime import datetime, time
 from decimal import Decimal
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 from fastapi.testclient import TestClient
 import pytest
@@ -9,6 +9,7 @@ import pytest
 from app.main import app
 from app.modules.identity.auth.tokens import create_access_token
 from app.modules.identity.manage_user import repository as identity_repository
+from app.modules.registration import repository, service
 from app.modules.registration.history import repository as history_repository
 from app.modules.registration.schedule import repository as schedule_repository
 
@@ -33,6 +34,11 @@ def page(monkeypatch):
     query = Mock(return_value={"items": [], "total": 0, "limit": 20, "offset": 0})
     monkeypatch.setattr(schedule_repository, "fetch_page", query)
     monkeypatch.setattr(history_repository, "fetch_page", query)
+    monkeypatch.setattr(service, "get_connection", MagicMock())
+    monkeypatch.setattr(repository, "get_account", lambda *_: STUDENT)
+    monkeypatch.setattr(repository, "get_student_profile",
+                        lambda *_, **__: {"student_code": "S101", "conflicting_profile": False})
+    monkeypatch.setattr(repository, "inconsistent_enrollment_link", lambda *_: None)
     return query
 
 
@@ -93,6 +99,15 @@ def test_only_active_students_can_read(client, page, monkeypatch, url):
     client.headers.pop("Authorization")
     response = client.get(url)
     assert (response.status_code, response.json()["error"]["code"]) == (401, "UNAUTHENTICATED")
+    page.assert_not_called()
+
+
+@pytest.mark.parametrize("url", [SCHEDULE + "?term_id=1", HISTORY])
+def test_inconsistent_links_return_no_records(client, page, monkeypatch, url):
+    monkeypatch.setattr(repository, "inconsistent_enrollment_link", lambda *_: 501)
+    response = client.get(url)
+    assert (response.status_code, response.json()["error"]["code"]) == (500, "DATA_INTEGRITY_ERROR")
+    assert set(response.json()) == {"error"} and response.json()["error"]["details"] == {}
     page.assert_not_called()
 
 
