@@ -61,8 +61,10 @@ For a fresh local database, run the following in one SQLCMD session from the rep
 :r database/script/04_indexes.sql
 :r database/script/05_data.sql
 :r database/script/06_functions.sql
+:r database/script/06_functions_tri.sql
 :r database/script/07_views.sql
 :r database/script/08_procedures_triggers.sql
+:r database/script/08_procedures_triggers_tri.sql
 :r database/script/09_reports_analytics.sql
 ```
 
@@ -73,7 +75,7 @@ For SQL Server 2017+ use compatibility level 110 or higher for the analytics vie
 1. Take a full backup and verify that it restores to a separate test database. Stop writers during the upgrade. Keep the old application and backup until verification is complete.
 2. Do not rerun 01–05. Review [the upgrade script](database/migrations/001_term_windows_course_weights.sql) against the old DDL. In a local copy set @current_term_id to a verified existing ID or set @close_all=1 to deliberately leave no current term. Supply one approved weight pair per course_code in #CourseWeights, including inactive and graded courses. No fallback weights are assigned.
 3. Run the whole migration batch once in the target database, outside any other transaction. It checks the mapping, backfills nullable columns, converts them to NOT NULL without defaults, and installs checks and indexes. A missing mapping aborts the upgrade. Existing grades and request states stay unchanged. Compare historical grades with the approved mapping and investigate differences separately.
-4. Apply 06–09 in order. Check that `SELECT * FROM dbo.vw_IntegrityIssues` returns no rows. Verify the selected term before enabling the new application. Both windows start closed on upgraded databases. Without a current term every term matches the history filter. Configure the intended dates in **Terms** using Vietnam time.
+4. Apply 06–09 in the order listed above, including the `_tri` files. Check that `SELECT * FROM dbo.vw_IntegrityIssues` returns no rows. Verify the selected term before enabling the new application. Both windows start closed on upgraded databases. Without a current term every term matches the history filter. Configure the intended dates in **Terms** using Vietnam time.
 5. On failure after commit, stop writes, restore the verified backup to an isolated database and validate it before switching back to the previous app. Never use the demo seed as recovery.
 
 ### 2. Backend
@@ -116,9 +118,9 @@ Use the demo password documented at the top of the seed script. These addresses 
 
 ### Current API coverage
 
-The catalog, current offerings, Manager CRUD, participation, assignment, both basic registration phases, six reports and legacy enrollment reads are registered. The portal consumes the agreed contracts for the lecturer directory, schedule, history, teaching assignments, roster and grade editing. Those new backend endpoints are **pending**. The legacy array endpoints /student-enrollments and /student-enrollments/me are still available.
+The catalog, current offerings, Manager CRUD, participation, assignment, both basic registration phases, six reports and legacy enrollment reads are registered. The portal also consumes the agreed contracts for the lecturer directory, schedule, history, teaching assignments, roster and grade editing. Those new backend endpoints are **pending**. The legacy array endpoints /student-enrollments and /student-enrollments/me are still available.
 
-**Registration deadlines** — Run FastAPI with lifespan enabled. The worker checks the current term on startup and every 10 seconds. It confirms courses at course_reg_end and assigns seats at class_reg_end in selected_at, id order. Switching changes priority. Full classes leave requests Selected. Keep the term current until processing finishes. NULL windows do not trigger confirmation. Manual lock endpoints have been removed. The 25-credit rule still awaits integration. Do not rely on the UI to enforce these rules. The letter-grade trigger, student procedures, public directory, SQL roles and SMTP belong to the other modules. See the [owner and DTO checklist](docs/INTEGRATION_HANDOFF.md).
+**Registration deadlines** — Run FastAPI with lifespan enabled. The worker checks the current term on startup and every 10 seconds. It confirms courses at course_reg_end and assigns seats at class_reg_end in selected_at, id order. Switching changes priority. Full classes leave requests Selected. Keep the term current until processing finishes. NULL windows do not trigger confirmation. Manual lock endpoints have been removed. The backend enforces the 25-credit limit on selection and again on confirmation. A student whose selection fails any check stays Selected as a whole. The letter-grade trigger, public directory, SQL roles and SMTP belong to the other modules. See the [owner and DTO checklist](docs/INTEGRATION_HANDOFF.md).
 
 ### Manager reports
 
@@ -126,7 +128,7 @@ GET /api/v1/manager/reports/{report} requires a Manager token and term_id. All r
 
 ### Tests
 
-From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, applies scripts 02–09 in a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
+From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, applies scripts 02–09, including the `_tri` files, in a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
 
 ```powershell
 $env:DB_SERVER = '.\SQLEXPRESS'

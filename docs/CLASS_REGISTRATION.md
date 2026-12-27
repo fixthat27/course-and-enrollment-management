@@ -8,7 +8,7 @@ Phạm vi FR-08, FR-09, BR-12–17, Q04 và Q10 của đặc tả 1.2. FastAPI t
 2. Trong **Class requests**, mỗi học phần Locked có một khung. Chọn **Select** cho lớp Open còn chỗ. demo18@example.org đã có lựa chọn nháp. IT3011-02 trống, IT3011-03 còn một chỗ, IT3011-04 đầy trên seed ban đầu.
 3. Chọn IT3011-01 (07:00–09:30). IT3020-02 (08:00–09:30) bị chặn, IT3020-03 (09:30–11:00) hợp lệ. Đổi lớp bằng **Switch** sẽ cập nhật thời điểm ưu tiên. **Remove** bỏ lựa chọn.
 4. Đến hạn lớp, hệ thống xét theo selected_at rồi id tăng dần. Chỉ Locked có enrollment, hết chỗ giữ Selected. Lịch sử theo is_current=0.
-5. Backend đăng ký đã kiểm tra cửa sổ, còn chờ giới hạn tín chỉ. [Bàn giao chức năng và DTO](INTEGRATION_HANDOFF.md) mô tả các điểm cần tích hợp trước khi mở đăng ký thật.
+5. Backend đăng ký đã kiểm tra cửa sổ và giới hạn 25 tín chỉ. [Bàn giao chức năng và DTO](INTEGRATION_HANDOFF.md) mô tả các điểm cần tích hợp trước khi mở đăng ký thật.
 
 ## API
 
@@ -34,10 +34,10 @@ Chạy trong thư mục `backend` với các dependency trong `requirements.txt`
 python -m pytest -q tests/unit
 ```
 
-Bộ integration cần SQL Server cục bộ, driver ODBC và database test riêng tên `CEM_Registration_Test` đã có schema và seed từ script 02–09. Dùng cấu hình kết nối test của dự án. Các test tạo term riêng, dùng Student 9 và 10, ghi dữ liệu thật và giữ lại dữ liệu để hai connection độc lập nhìn thấy các transaction đã commit. Không dùng database chung. Bộ test không tự tạo hoặc xóa database. Fixture new_term chuyển cờ kỳ hiện tại sang kỳ test mới và mở hai cửa sổ. Không chạy server tự chốt trên DB này trong lúc test.
+Bộ integration cần SQL Server cục bộ, driver ODBC và database test riêng tên `CEM_Registration_Test` đã có schema và seed từ script 02–09, gồm các file `_tri`. Dùng cấu hình kết nối test của dự án. Các test tạo term riêng, dùng Student 9 và 10, ghi dữ liệu thật và giữ lại dữ liệu để hai connection độc lập nhìn thấy các transaction đã commit. Không dùng database chung. Bộ test không tự tạo hoặc xóa database. Fixture new_term chuyển cờ kỳ hiện tại sang kỳ test mới và mở hai cửa sổ. Không chạy server tự chốt trên DB này trong lúc test.
 
 ```sh
-DB_SERVER=localhost DB_NAME=CEM_Registration_Test REGISTRATION_SQL_TESTS=1 python -m pytest -q tests/integration/test_registration_sqlserver.py
+DB_SERVER=localhost DB_NAME=CEM_Registration_Test REGISTRATION_SQL_TESTS=1 python -m pytest -q tests/integration/test_registration_sqlserver.py tests/integration/test_course_requests_sqlserver.py
 ```
 
 Các ca kiểm tra gồm phân trang, đổi và bỏ chọn, rollback, tranh chỗ cuối, khóa lặp, giảm capacity đồng thời, chọn trùng, đổi hoặc bỏ trong lúc khóa, lịch giao nhau, ca nối tiếp, khác ngày và khác kỳ.
