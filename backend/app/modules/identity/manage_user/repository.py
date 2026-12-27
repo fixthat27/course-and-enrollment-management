@@ -98,6 +98,8 @@ def get_all_users(filters=None):
         if value is not None:
             where.append(f"u.{field} = ?")
             params.append(value)
+    if filters.archive is not None:
+        where.append("UPPER(u.status) <> 'ACTIVE'" if filters.archive else "UPPER(u.status) = 'ACTIVE'")
     if filters.q:
         # CHARINDEX treats %, _ and [ as literal search text.
         where.append("(CHARINDEX(?, u.full_name) > 0 OR CHARINDEX(?, u.email) > 0 "
@@ -121,6 +123,15 @@ def get_all_users(filters=None):
                        *params, filters.offset, filters.limit)
         items = fetch_all_dicts(cursor)
     return {"items": items, "total": total, "limit": filters.limit, "offset": filters.offset}
+
+
+def next_student_number(cursor, year):
+    """Serialize allocation through the unique student_code index, including an empty year."""
+    return cursor.execute("""
+        SELECT COALESCE(MAX(TRY_CONVERT(int, RIGHT(student_code, 5))), 0) + 1
+        FROM dbo.Students WITH (UPDLOCK, HOLDLOCK)
+        WHERE student_code LIKE ?
+    """, f"SV{year}" + "[0-9]" * 5).fetchval()
 
 
 def insert_account(cursor, data, password_hash):

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from app.modules.identity.exceptions import IdentityError
 
@@ -15,11 +15,15 @@ def validate_profile_fields(role, profile, create=False):
     code = role.lower() + "_code"
     if fields - PROFILE_FIELDS[role]:
         raise ValueError("Profile fields do not match account role")
-    if create and not getattr(profile, code):
+    if create and role != "Student" and not getattr(profile, code):
         raise ValueError(f"{code} is required")
     for key in (code, "status"):
         if key in fields and getattr(profile, key) is None:
             raise ValueError(f"{key} cannot be null")
+
+
+def admission_year_now():
+    return datetime.now(timezone(timedelta(hours=7))).year
 
 
 def validate_dates(data):
@@ -29,7 +33,7 @@ def validate_dates(data):
             (today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))) < 16):
         raise IdentityError("INVALID_INPUT", "Date of birth must be from 1930 and age at least 16", 422)
     year = data.get("profile", {}).get("admission_year")
-    if year is not None and year > today.year:
+    if year is not None and year > admission_year_now():
         raise IdentityError("INVALID_INPUT", "Admission year cannot be in the future", 422)
 
 
