@@ -87,6 +87,7 @@ export function table(columns, rows) {
       cell.dataset.label = label;
       if (numbers.has(label)) cell.className = "number";
       else if (typeof value === "string" && value.length < 18) cell.className = "short";
+      if (["Course code", "Class", "Class code"].includes(label) && value) cell.classList.add("code");
       cell.append(value ?? "—");
     }
   }
@@ -111,7 +112,8 @@ export function submitOnce(form, handler) {
 
 export const termLabel = row => row.academic_year + " · Semester " + row.semester;
 export const courseLabel = row => row.course_code + " · " + (row.title ?? row.course_name);
-export const day = row => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][row.day_of_week - 1];
+export const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+export const day = row => weekdays[row.day_of_week - 1].slice(0, 3);
 export const meeting = row => day(row) + " " + row.start_time.slice(0, 5) + "–" + row.end_time.slice(0, 5);
 
 // datetime-local has no zone. Always use Vietnam time, even on a laptop in a different zone.

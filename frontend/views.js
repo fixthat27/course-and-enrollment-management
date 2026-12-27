@@ -36,7 +36,7 @@ export const screens = {
     columns: [["Department", "name"], ["Contact email", "email"]] },
   terms: { title: "Terms", path: "/manager/terms",
     filters: [["term", "Term code"], ["sort", "Sort first by", { options: ["academic_year", "semester"] }]],
-    columns: [term, ["Current", r => r.is_current ? badge("Current", "final") : "—"],
+    columns: [term, ["Current", r => r.is_current ? badge("Current", "good") : "—"],
       ["Course registration (UTC+7)", r => windowLabel(r, "course")], ["Class registration (UTC+7)", r => windowLabel(r, "class")]] },
   sections: { title: "Course classes", path: "/manager/classes", filters: [["q", "Class, course, lecturer, room, department or term"]],
     columns: [["Class", "class_code"], ["Course", r => {

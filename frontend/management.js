@@ -1,5 +1,5 @@
 import { api, choices } from "./api.js";
-import { accountBadge, button, element, field, notice, submitOnce, table, localTime, utcTime } from "./ui.js";
+import { accountBadge, button, element, field, notice, submitOnce, table, localTime, utcTime, weekdays } from "./ui.js";
 
 export const managedResources = {
   catalog: ["courses", "course"],
@@ -32,7 +32,6 @@ function selectOptions(select, options, selected, prompt) {
 const lecturerLabel = row => row.full_name + " · " + (row.lecturer_code ?? row.profile_code ?? row.email);
 const courseLabel = row => row.course_code + " · " + (row.title ?? row.course_name);
 const termLabel = row => row.academic_year + " · Semester " + row.semester;
-const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 async function participation(root, course, signal, back) {
   const path = "/manager/courses/" + course.id + "/lecturers";

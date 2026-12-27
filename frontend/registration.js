@@ -1,5 +1,5 @@
 import { api, choices } from "./api.js";
-import { badge, button, card, count, courseLabel, day, displayTime, element, field, meeting, notice, submitOnce, table, termLabel } from "./ui.js";
+import { badge, button, card, count, courseLabel, displayTime, element, field, meeting, notice, submitOnce, table, termLabel, weekdays } from "./ui.js";
 import { screens } from "./views.js";
 
 const courses = "/student/course-requests";
@@ -13,7 +13,7 @@ export async function registrationView(root, key, signal) {
   root.append(info, feedback, body);
   let term, expiry, courseRefresh, busy = false;
   // Kept across reloads, so a selection does not reset the user's search.
-  let offeringQuery = {}, requestSearch = "";
+  let offeringQuery = {}, requestSearch = "", requestStatus = "";
   let queue = Promise.resolve();
   const load = () => queue = queue.then(refresh);
   const phase = key === "classes" ? "class" : "course";
@@ -46,6 +46,7 @@ export async function registrationView(root, key, signal) {
       feedback.replaceChildren(notice("Saving…"));
       try {
         await api(path, { method, body: payload, signal });
+        window.dispatchEvent(new Event("registration-changed"));
         await load();
         const saved = notice(success);
         feedback.replaceChildren(saved);
@@ -92,8 +93,8 @@ export async function registrationView(root, key, signal) {
     const credits = new Map(catalog.map(c => [c.course_code, c.credits]));
     const credit = row => row.credits ?? credits.get(row.course_code);
     const total = totalCredits ?? (rows.every(r => credit(r) != null) ? rows.reduce((n, r) => n + credit(r), 0) : "—");
-    const summary = card(total + " / 25 credits", "Selected and locked courses · " + termLabel(term));
-    summary.classList.add("credits");
+    const summary = element("div", "credits");
+    summary.append(element("strong", "", total + " / 25"), " credits requested");
     if (typeof total === "number") {
       const meter = element("div", "credit-meter");
       meter.setAttribute("role", "progressbar");
@@ -106,15 +107,31 @@ export async function registrationView(root, key, signal) {
       meter.append(fill);
       summary.append(meter);
     }
-    if (available()) summary.append(element("p", "hint", "Courses are confirmed automatically when registration ends."));
+    const toolbar = element("div", "toolbar");
+    const chips = element("div", "chips");
+    chips.setAttribute("role", "group");
+    chips.setAttribute("aria-label", "Filter by status");
     const selections = element("div");
+    const filter = () => {
+      [...selections.querySelectorAll("tbody tr")].forEach((line, i) =>
+        line.hidden = requestStatus !== "" && rows[i].status !== requestStatus);
+      for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.value === requestStatus));
+    };
+    for (const [value, label] of [["", "All courses"], ["Selected", "Selected"], ["Locked", "Locked"]]) {
+      const total = value ? rows.filter(row => row.status === value).length : rows.length;
+      const chip = button(label + " (" + total + ")", () => { requestStatus = value; filter(); });
+      chip.value = value;
+      chips.append(chip);
+    }
+    toolbar.append(chips, summary);
     selections.append(table([["Course", courseLabel], ["Credits", credit], ["Status", "status"],
       ["Class", "class_code"], ["Action", row => row.status === "Selected"
         ? action("Remove", courses + "/" + row.course_request_id, "DELETE", undefined, "Selection removed.")
         : null]], rows));
-    if (rows.length > 5) filterRequests(selections, "Find a requested course", "tbody tr");
-    body.append(summary, selections);
-    if (!rows.length) body.append(notice("Select courses in Course offerings."));
+    filter();
+    body.append(toolbar);
+    if (available()) body.append(element("p", "hint", "Courses are confirmed automatically when registration ends."));
+    body.append(rows.length ? selections : notice("Select courses in Course offerings."));
   }
 
   function filterRequests(container, label, selector) {
@@ -142,6 +159,7 @@ export async function registrationView(root, key, signal) {
     const hours = time => Number(time.slice(0, 2)) + Number(time.slice(3, 5)) / 60;
     const first = Math.floor(Math.min(...items.map(item => hours(item.start_time))));
     const last = Math.max(first + 5, Math.ceil(Math.max(...items.map(item => hours(item.end_time)))));
+    const codes = [...new Set(items.map(item => item.course_code))];
     const week = element("div", "week");
     week.style.setProperty("--hours", last - first);
     const axis = element("div", "week-axis");
@@ -153,14 +171,16 @@ export async function registrationView(root, key, signal) {
       if (number > 5 && !meetings.length) continue;
       const column = element("section", "week-day" + (meetings.length ? "" : " free"));
       const slots = element("div", "week-slots");
-      column.append(element("h2", "", day({ day_of_week: number })), slots);
+      column.append(element("h2", "", weekdays[number - 1]), slots);
       for (const item of meetings) {
         const entry = element("article", "meeting");
         entry.style.setProperty("--from", hours(item.start_time) - first);
         entry.style.setProperty("--length", hours(item.end_time) - hours(item.start_time));
-        entry.append(element("strong", "", item.start_time.slice(0, 5) + "–" + item.end_time.slice(0, 5)),
-          element("div", "", courseLabel(item)),
-          element("small", "", item.class_code + " · " + item.room + " · " + item.lecturer_name));
+        const top = element("div", "meeting-top");
+        top.append(element("strong", "", item.class_code),
+          element("span", "", item.start_time.slice(0, 5) + "–" + item.end_time.slice(0, 5)));
+        entry.append(top, element("div", "", item.title), element("small", "", item.room + " · " + item.lecturer_name));
+        entry.dataset.tone = codes.indexOf(item.course_code) % 5;
         slots.append(entry);
       }
       week.append(column);
@@ -172,6 +192,7 @@ export async function registrationView(root, key, signal) {
     const locked = row.class_request_status === "Locked";
     const chosen = row.class_request_id != null;
     const box = card(courseLabel(row), chosen ? "" : "Choose one class");
+    box.classList.add("choice", locked ? "done" : chosen ? "waiting" : "needed");
     if (chosen) box.firstChild.append(" ", badge(row.class_request_status));
     body.append(box);
     const path = classes + "/" + row.class_request_id;
@@ -186,9 +207,12 @@ export async function registrationView(root, key, signal) {
       const style = current ? (locked ? "confirmed" : "chosen") : chosen ? "muted-choice" : "";
       const line = element("div", "class-line " + style);
       const label = element("div");
-      label.append(element("strong", "", item.class_code + (current ? " · " + row.class_request_status : "")),
-        element("div", "", [item.lecturer_name, meeting(item), item.room].filter(Boolean).join(" · ")),
-        element("small", "", item.enrolled_count + " / " + item.capacity + " enrolled · " + count(item.remaining_seats, "seat") + " left"));
+      label.className = "class-facts";
+      const seats = element("div", item.remaining_seats > 0 ? "seats" : "seats full");
+      seats.append(element("strong", "", item.remaining_seats > 0 ? count(item.remaining_seats, "seat") + " left" : "Full"),
+        element("small", "", item.enrolled_count + " / " + item.capacity + " enrolled"));
+      label.append(element("strong", "code", item.class_code + (current ? " · " + row.class_request_status : "")),
+        element("div", "", meeting(item)), element("div", "", [item.lecturer_name, item.room].filter(Boolean).join(" · ")), seats);
       const tools = element("div", "row-actions");
       const conflict = occupied.find(other => other.offering_id !== row.offering_id &&
         other.day_of_week === item.day_of_week && item.start_time < other.end_time && other.start_time < item.end_time);

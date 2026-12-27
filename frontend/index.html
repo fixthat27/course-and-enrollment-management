@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#183f38">
+  <meta name="theme-color" content="#aa1d2b">
   <title>Academic portal · Course &amp; Enrollment</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./vendor/bootstrap/bootstrap.min.css">
@@ -12,6 +12,7 @@
 </head>
 <body>
   <header class="masthead">
+    <div id="term"></div>
     <div class="brand"><span class="book-mark" aria-hidden="true"></span> Course &amp; Enrollment</div>
     <div id="session"></div>
   </header>
@@ -38,7 +39,8 @@
   </main>
   <div id="workspace" hidden>
     <a class="skip-link" id="skip" href="#content">Skip to content</a>
-    <aside><div id="identity"></div><nav id="menu" aria-label="Portal navigation"></nav></aside>
+    <nav id="menu" aria-label="Portal navigation"></nav>
+    <aside id="registered" aria-label="Registered courses" hidden></aside>
     <main id="content" tabindex="-1"></main>
   </div>
   <noscript>Enable JavaScript to sign in to the academic portal.</noscript>

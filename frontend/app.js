@@ -1,11 +1,12 @@
-import { api, session } from "./api.js";
+import { api, choices, session } from "./api.js";
 import { accountForm } from "./accounts.js";
 import { managementTools, managementForm, managedResources } from "./management.js";
-import { button, element, notice, submitOnce } from "./ui.js";
+import { button, element, notice, submitOnce, termLabel } from "./ui.js";
 import { listView, screens, archiveView } from "./views.js";
 import { registrationView } from "./registration.js";
 import { lecturerView, historyView } from "./learning.js";
 import { reportsView } from "./reports.js";
+import { registeredCourses } from "./sidebar.js";
 
 const menus = {
   student: ["catalog", "lecturers", "offerings", "courses", "classes", "schedule", "history"],
@@ -18,7 +19,8 @@ const workspace = document.querySelector("#workspace");
 const content = document.querySelector("#content");
 const menu = document.querySelector("#menu");
 const account = document.querySelector("#session");
-const identity = document.querySelector("#identity");
+const currentTerm = document.querySelector("#term");
+const sidebar = document.querySelector("#registered");
 const feedback = document.querySelector("#login-message");
 let role;
 let view;
@@ -32,7 +34,9 @@ function signedOut(message = "") {
   workspace.hidden = true;
   content.replaceChildren();
   account.replaceChildren();
-  identity.replaceChildren();
+  currentTerm.replaceChildren();
+  sidebar.replaceChildren();
+  sidebar.hidden = true;
   menu.replaceChildren();
   history.replaceState(null, "", location.pathname);
   login.hidden = false;
@@ -49,6 +53,21 @@ document.querySelector("#skip").addEventListener("click", event => {
   content.focus();
 });
 
+// The header term and the sidebar are extras. A failure here must not block the page.
+async function refreshShell() {
+  const { signal } = view;
+  try {
+    const [term] = await choices("/terms", signal, { is_current: true });
+    if (signal.aborted) return;
+    currentTerm.textContent = term ? termLabel(term) + " (Current)" : "No current term";
+    if (role === "student" && term) await registeredCourses(sidebar, term, signal, () => page("courses"));
+    else sidebar.replaceChildren();
+  } catch (error) {
+    if (!signal.aborted) sidebar.replaceChildren(element("p", "sidebar-note", "Registered courses are unavailable right now."));
+  }
+}
+window.addEventListener("registration-changed", refreshShell);
+
 function page(key, { edit = false, id, success, action } = {}) {
   if (!menus[role]?.includes(key)) return;
   // One history entry per screen, so Back, Forward and Refresh keep the user's place.
@@ -58,6 +77,7 @@ function page(key, { edit = false, id, success, action } = {}) {
   }
   view?.abort();
   view = new AbortController();
+  refreshShell();
   const signal = view.signal;
   const screen = screens[key];
   const title = action ?? (edit ? (id ? "Edit account" : "Create account") : screen.title);
@@ -107,8 +127,12 @@ async function establishSession() {
   if (!token || token !== session.token) return;
   role = user.role.toLowerCase();
   if (!Object.hasOwn(menus, role)) throw new Error("This account role is not supported.");
-  identity.replaceChildren(element("strong", "", user.full_name), element("span", "", user.role));
-  account.replaceChildren(button("Sign out", () => signedOut()));
+  const names = user.full_name.trim().split(/\s+/);
+  const avatar = element("span", "avatar", names[0][0] + (names.length > 1 ? names.at(-1)[0] : ""));
+  avatar.setAttribute("aria-hidden", "true");
+  const identity = element("span", "identity");
+  identity.append(element("strong", "", user.full_name), element("small", "", user.role));
+  account.replaceChildren(avatar, identity, button("Sign out", () => signedOut()));
   menu.replaceChildren();
   for (const key of menus[role]) {
     const item = element("button", "", screens[key].title);
@@ -124,6 +148,9 @@ async function establishSession() {
     Math.max(0, payload.exp * 1000 - Date.now()));
   form.reset();
   login.hidden = true;
+  // Reserve the sidebar space now, so the page does not shift when its data arrives.
+  sidebar.hidden = role !== "student";
+  if (!sidebar.hidden) sidebar.append(element("p", "sidebar-note", "Loading registered courses…"));
   workspace.hidden = false;
   const requested = location.hash.slice(1);
   if (menus[role].includes(requested)) page(requested, history.state ?? {});
