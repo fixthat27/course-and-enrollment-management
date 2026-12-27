@@ -38,22 +38,21 @@ writes can change the total between those statements.
 
 Legacy `/users` GET/POST/PATCH routes remain available but now require Manager
 access. Their list retains the array response, with bounded pagination.
-Creation now requires `profile` to avoid orphan accounts. Login adds `user`.
-These changes require clients to send bearer credentials and profile data.
+Account and profile creation share one transaction. The profile object is optional.
 
 Create example:
 
 ```json
 {
-  "email": "student@example.com", "password": "ExamplePassword123",
+  "personal_email": "student@example.org",
   "full_name": "Demo Student", "role": "Student",
-  "profile": {"student_code": "DEMO001", "department_id": 1, "admission_year": 2026}
+  "profile": {"department_id": 1, "admission_year": 2026}
 }
 ```
 
 Profile keys: Student = student_code, department_id, admission_year, status;
 Lecturer = lecturer_code, department_id; Manager = manager_code.
-Only the matching code is required on creation. Student status defaults to
+Student creation assigns the student code, login email and password automatically. The personal email receives the credentials after commit. Staff creation still requires email and password. Student status defaults to
 Undergraduate in SQL Server. Account status defaults to Active.
 PATCH accepts full_name, dob, gender, status and profile; cannot change role,
 email or password. Null dob/gender/department/admission_year clears that field.

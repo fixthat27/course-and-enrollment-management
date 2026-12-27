@@ -28,7 +28,7 @@ Dùng `dbo.vw_PublicLecturers`, `dbo.fn_RemoveVietnameseDiacritics`, COLLATE Vie
 
 Sau schema nền, chạy lần lượt `06_functions_thinh.sql`, `07_views_thinh.sql` và `10_security_roles.sql`. Role `cem_directory_reader` được đọc view danh bạ và gọi hàm chuẩn hóa. Người triển khai quản lý membership riêng.
 
-Sau khi Manager tạo thành công tài khoản và hồ sơ Student, backend gửi email cho sinh viên với địa chỉ đăng nhập và mật khẩu ban đầu do Manager vừa đặt. Cấu hình SMTP_HOST, SMTP_PORT (mặc định 587), SMTP_FROM và cặp SMTP_USERNAME/SMTP_PASSWORD nếu relay yêu cầu đăng nhập. Backend dùng STARTTLS và xác minh chứng chỉ. Khi cấu hình thiếu hoặc relay lỗi, tài khoản đã tạo vẫn trả 201, backend ghi lỗi theo user_id. Mỗi lần tạo chỉ thử gửi một lần.
+Với Student, POST /manager/users nhận personal_email và full_name, có thể gửi profile.admission_year. Bỏ email, password và profile.student_code khỏi payload. Response 201 chứa email đăng nhập được sinh ra. Sau commit backend gửi email đăng nhập và mật khẩu ngẫu nhiên đến personal_email. Lecturer và Manager giữ contract cũ. DB hiện có chạy database/migrations/002_student_personal_email.sql trước khi dùng backend mới. Các tài khoản cũ giữ nguyên email đăng nhập. Cấu hình SMTP_HOST, SMTP_PORT (mặc định 587), SMTP_FROM và cặp SMTP_USERNAME/SMTP_PASSWORD nếu relay yêu cầu đăng nhập. Backend dùng STARTTLS và xác minh chứng chỉ. Khi cấu hình thiếu hoặc relay lỗi, tài khoản đã tạo vẫn trả 201, backend ghi lỗi theo user_id. Mỗi lần tạo chỉ thử gửi một lần.
 
 ## 4. Trí · Đã có backend
 

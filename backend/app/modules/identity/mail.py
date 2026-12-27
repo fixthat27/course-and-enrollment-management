@@ -8,7 +8,7 @@ import ssl
 logger = logging.getLogger(__name__)
 
 
-def notify_student_created(user_id: int, email: str, initial_password: str) -> None:
+def notify_student_created(user_id: int, personal_email: str, login_email: str, initial_password: str) -> None:
     """Attempt delivery once. A relay failure must preserve the committed account."""
     try:
         host = os.environ["SMTP_HOST"]
@@ -21,11 +21,11 @@ def notify_student_created(user_id: int, email: str, initial_password: str) -> N
 
         message = EmailMessage()
         message["From"] = sender
-        message["To"] = email
+        message["To"] = personal_email
         message["Subject"] = "Tài khoản đăng ký học phần của bạn"
         message.set_content(
             f"Tài khoản sinh viên của bạn đã được tạo.\n"
-            f"Địa chỉ đăng nhập: {email}\n"
+            f"Địa chỉ đăng nhập: {login_email}\n"
             f"Mật khẩu ban đầu: {initial_password}\n"
         )
         with smtplib.SMTP(host, port, timeout=10) as relay:

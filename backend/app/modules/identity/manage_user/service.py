@@ -1,3 +1,7 @@
+import re
+import secrets
+import unicodedata
+
 import pyodbc
 
 from .schemas import Profile
@@ -31,10 +35,19 @@ def find_user(user_id):
     return repository.get_user_by_id(user_id)
 
 
+def student_login_email(full_name, year, number):
+    normalized = unicodedata.normalize("NFKD", full_name.casefold().replace("đ", "d"))
+    words = re.findall("[a-z0-9]+", "".join(c for c in normalized if not unicodedata.combining(c)))
+    # Names outside the Latin alphabet still receive a unique code-based login.
+    stem = words[-1] + "".join(word[0] for word in words[:-1]) if words else "student"
+    suffix = f".student{year % 100:02d}{number:05d}"
+    return f"{stem[:64 - len(suffix)]}{suffix}@example.com"
+
+
 def create_user(data):
-    if repository.get_user_by_email(data.email):
+    if data.role != "Student" and repository.get_user_by_email(data.email):
         raise IdentityError("DUPLICATE_EMAIL", "Email already exists", 409)
-    values = data.model_dump(exclude={"password"})
+    values = data.model_dump(exclude={"password", "personal_email"})
     values["profile"] = data.profile.model_dump(exclude_unset=True)
     profile = values["profile"]
     if data.role == "Student":
@@ -42,14 +55,17 @@ def create_user(data):
         profile.setdefault("status", "Undergraduate")
     validate_dates(values)
     try:
-        password_hash = hash_password(data.password)
+        password = secrets.token_urlsafe(16) if data.role == "Student" else data.password
+        password_hash = hash_password(password)
         with transaction_cursor() as cursor:
-            if data.role == "Student" and "student_code" not in profile:
+            if data.role == "Student":
                 year = profile["admission_year"]
                 number = repository.next_student_number(cursor, year)
                 if number > 99999:
                     raise IdentityError("DUPLICATE_CODE", "No student codes left for this admission year", 409)
                 profile["student_code"] = f"SV{year}{number:05d}"
+                profile["personal_email"] = data.personal_email
+                values["email"] = student_login_email(data.full_name, year, number)
             elif data.role in ("Lecturer", "Manager"):
                 key = data.role.lower() + "_code"
                 if key not in profile:
@@ -60,12 +76,12 @@ def create_user(data):
             repository.insert_profile(cursor, user_id, values["role"], values["profile"])
             account = repository.read_account(cursor, user_id)
     except pyodbc.IntegrityError as exc:
-        if repository.get_user_by_email(data.email):
+        if data.role != "Student" and repository.get_user_by_email(data.email):
             raise IdentityError("DUPLICATE_EMAIL", "Email already exists", 409) from exc
         raise integrity_error(exc) from exc
 
     if data.role == "Student":
-        notify_student_created(user_id, data.email, data.password)
+        notify_student_created(user_id, data.personal_email, values["email"], password)
     return account
 
 

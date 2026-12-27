@@ -140,13 +140,15 @@ def test_concurrent_lecturer_assignments_across_offerings(term):
                               *parents).fetchval() == 1
 
 
-def test_concurrent_student_codes(term):
-    from app.modules.identity.manage_user.schemas import UserCreate
+def test_concurrent_student_codes(term, monkeypatch):
+    from app.modules.identity.manage_user.schemas import StudentCreate
     from app.modules.identity.manage_user.service import create_user
 
+    monkeypatch.setattr("app.modules.identity.manage_user.service.notify_student_created", lambda *args: None)
+
     def create():
-        account = create_user(UserCreate(email=f"{uuid4().hex}@example.org", password=uuid4().hex,
-                                         full_name="Concurrent Student", profile={"admission_year": 2024}))
+        account = create_user(StudentCreate(personal_email=f"{uuid4().hex}@example.org",
+                                            full_name="Concurrent Student", profile={"admission_year": 2024}))
         return account["profile"]["student_code"]
 
     first, second = sorted(race(create, create))
