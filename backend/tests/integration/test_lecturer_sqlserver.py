@@ -167,3 +167,52 @@ def test_insert_trigger_and_dropped_occupancy(term):
         assert cur.execute("SELECT enrolled_count FROM dbo.vw_ClassOccupancy WHERE class_id=?", target).fetchval() == 2
     rows = client(4).get(f"{BASE}/classes/{target}/students").json()
     assert [row["student_id"] for row in rows["items"]] == [9]
+
+
+def dropped_enrollment(term, final_score):
+    parent = offering(term)
+    request = select(9, term, parent, section(parent, lecturer=4))
+    enrollment_id = lock_class_request(9, request)["enrollment"]["id"]
+    with transaction_cursor() as cur:
+        cur.execute("""
+            UPDATE dbo.StudentEnrollments
+            SET status='Dropped', progress_score=10, final_score=?
+            WHERE id=?
+        """, final_score, enrollment_id)
+    return enrollment_id
+
+
+def stored_grade(enrollment_id):
+    with transaction_cursor() as cur:
+        return tuple(cur.execute("""
+            SELECT progress_score, final_score, letter_grade, status
+            FROM dbo.StudentEnrollments WHERE id=?
+        """, enrollment_id).fetchone())
+
+
+def test_patch_rejects_dropped_enrollment(term):
+    enrollment_id = dropped_enrollment(term, None)
+    url = f"{BASE}/enrollments/{enrollment_id}/grade"
+    before = stored_grade(enrollment_id)
+    assert before == (10, None, None, "Dropped")
+
+    error(client(5).patch(url, json={"final_score": 9}), 403, "FORBIDDEN")
+    assert stored_grade(enrollment_id) == before
+    response = client(4).patch(url, json={"final_score": 9})
+    after = stored_grade(enrollment_id)
+    error(response, 409, "ENROLLMENT_DROPPED")
+    assert after == before
+
+
+def test_complete_rejects_fully_graded_dropped_enrollment(term):
+    enrollment_id = dropped_enrollment(term, 9)
+    url = f"{BASE}/enrollments/{enrollment_id}/complete"
+    before = stored_grade(enrollment_id)
+    assert before == (10, 9, "A", "Dropped")
+
+    error(client(5).post(url), 403, "FORBIDDEN")
+    assert stored_grade(enrollment_id) == before
+    response = client(4).post(url)
+    after = stored_grade(enrollment_id)
+    error(response, 409, "ENROLLMENT_DROPPED")
+    assert after == before

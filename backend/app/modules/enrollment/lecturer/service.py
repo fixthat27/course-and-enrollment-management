@@ -29,6 +29,8 @@ def save(lecturer, enrollment_id, patch=None):
     with transaction_cursor() as cursor:
         row = repository.lock_enrollment(cursor, enrollment_id)
         require_assignment(row, lecturer)
+        if row["status"] == "Dropped":
+            raise CommandError("Cannot grade a dropped enrollment", "ENROLLMENT_DROPPED", 409)
         if row["status"] == "Completed":
             if patch is None:
                 return row

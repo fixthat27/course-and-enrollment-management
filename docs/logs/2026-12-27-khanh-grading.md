@@ -30,3 +30,13 @@ Portal trên bản sao có patch, đăng nhập demo4, mở roster, lưu 9.49 v�
 ## Cần Tân xử lý trước PR
 
 Trong database/script/08_procedures_triggers.sql, trg_Classes_ProtectRegistration dùng COUNT(e.id) sau LEFT JOIN. ODBC trả 8153 khi loại NULL trước khi test nhận THROW 51103. Đề xuất thay riêng biểu thức occupied bằng `COALESCE(SUM(CASE WHEN e.id IS NULL THEN 0 ELSE 1 END),0)`. Đã thử trong bản sao, chưa sửa SQL nền hoặc fixture chung. Repo không có lệnh lint/format riêng.
+
+## Review PR #24 về enrollment Dropped
+
+Theo [review của Tân](https://github.com/fixthat27/course-and-enrollment-management/pull/24#issuecomment-8120506116) và xác nhận của Khánh, PATCH grade và POST complete trả HTTP 409 `ENROLLMENT_DROPPED` cho giảng viên phụ trách. Kiểm tra quyền trước trạng thái để giữ 403 `FORBIDDEN` cho giảng viên khác. Giữ nguyên khóa, sĩ số, roster và Complete lặp.
+
+Trên c90713a, hai test mới đều nhận 200 và DB bị thay đổi. Sau sửa, hai test kiểm tra trực tiếp cả ba trường điểm và status trước và sau mỗi request. Complete dùng bản ghi đã có điểm 10, 9 và A.
+
+- Unit đạt 252 test.
+- Registration và grading trên CEM_Khanh_Registration_Test đạt 39 test, bỏ qua 1 test tìm mã lớp chờ patch chung. Bản sao fixture chỉ đổi tên DB test.
+- Courses trên CEM_Courses_Test đạt 43 test. Hai lỗi 8153 thay vì 51103 ở test_direct_database_guards trùng khớp baseline trước sửa.
