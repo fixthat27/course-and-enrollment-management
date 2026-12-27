@@ -65,7 +65,7 @@ def create_user(data):
         raise integrity_error(exc) from exc
 
     if data.role == "Student":
-        notify_student_created(user_id, data.email)
+        notify_student_created(user_id, data.email, data.password)
     return account
 
 

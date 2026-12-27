@@ -37,7 +37,7 @@ def test_create_role_profile(role, profile, account_writer):
     with patch.object(service, "notify_student_created") as notify:
         assert service.create_user(data) == USER
     if role == "Student":
-        notify.assert_called_once_with(USER["id"], data.email)
+        notify.assert_called_once_with(USER["id"], data.email, data.password)
     else:
         notify.assert_not_called()
     cursor, values, hashed = account.call_args.args
