@@ -1,4 +1,5 @@
 import os
+import secrets
 
 from dotenv import load_dotenv
 
@@ -20,7 +21,15 @@ DB_WINDOWS_AUTH = (
     os.getenv("DB_WINDOWS_AUTH", "true").lower() == "true"
 )
 
-SECRET_KEY = os.getenv("SECRET_KEY", "change-me-in-production")
+def load_secret_key() -> str:
+    key = os.getenv("SECRET_KEY", "")
+    if key.strip() in {"", "change-me-in-production", "<change-me-in-production>"}:
+        # Local demo only. A shared deployment needs a stable key in the environment.
+        return secrets.token_urlsafe(32)
+    return key
+
+
+SECRET_KEY = load_secret_key()
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(
     os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30")
