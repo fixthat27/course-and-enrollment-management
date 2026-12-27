@@ -18,10 +18,16 @@ export function field(name, label, { type = "text", options, value, ...attribute
   const caption = element("label", "", label);
   const input = element(options ? "select" : "input", options ? "form-select" : "form-control");
   if (options) {
-    for (const option of options) input.add(new Option(option || "—", option));
+    for (const option of options) {
+      const label = option === "academic_year" ? "Academic year" : option === "semester" ? "Semester" : option;
+      input.add(new Option(label || "—", option));
+    }
   } else input.type = type;
   input.name = name;
-  input.id = "field-" + name;
+  const base = "field-" + name;
+  let index = 1;
+  input.id = base;
+  while (document.getElementById(input.id)) input.id = base + "-" + ++index;
   input.value = value ?? options?.[0] ?? "";
   for (const [key, val] of Object.entries(attributes)) input[key] = val;
   caption.htmlFor = input.id;
@@ -29,8 +35,6 @@ export function field(name, label, { type = "text", options, value, ...attribute
   return wrap;
 }
 
-export const numericId = { type: "number", min: 1, max: 2147483647, step: 1 };
-export const termFilter = ["term_id", "Term ID", numericId];
 export const roles = ["Student", "Lecturer", "Manager"];
 export const statuses = ["Active", "Inactive", "Locked", "Suspended"];
 
@@ -78,4 +82,28 @@ export function submitOnce(form, handler) {
       submit.disabled = false;
     }
   });
+}
+
+export const termLabel = row => row.academic_year + " · Semester " + row.semester;
+export const courseLabel = row => row.course_code + " · " + (row.title ?? row.course_name);
+export const day = row => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][row.day_of_week - 1];
+export const meeting = row => day(row) + " " + row.start_time.slice(0, 5) + "–" + row.end_time.slice(0, 5);
+
+// datetime-local has no zone. Always use Vietnam time, even on a laptop in a different zone.
+export const localTime = utc => utc ? new Date(Date.parse(utc) + 7 * 3600000).toISOString().slice(0, 19) : "";
+export const utcTime = local => local ? new Date(local + "+07:00").toISOString() : null;
+
+export function card(title, subtitle = "") {
+  const item = element("section", "panel record");
+  item.append(element("h2", "h5", title));
+  if (subtitle) item.append(element("p", "text-secondary mb-2", subtitle));
+  return item;
+}
+
+export function disclosure(title, subtitle = "") {
+  const item = element("details", "panel record");
+  const heading = element("summary", "fw-semibold", title);
+  if (subtitle) heading.append(element("span", "summary-note", subtitle));
+  item.append(heading);
+  return item;
 }

@@ -2,12 +2,15 @@ import { api, session } from "./api.js";
 import { accountForm } from "./accounts.js";
 import { managementTools, managementForm, managedResources } from "./management.js";
 import { button, element, notice, submitOnce } from "./ui.js";
-import { listView, lookupView, screens } from "./views.js";
+import { listView, screens, archiveView } from "./views.js";
+import { registrationView } from "./registration.js";
+import { lecturerView, historyView } from "./learning.js";
+import { reportsView } from "./reports.js";
 
 const menus = {
-  student: ["catalog", "offerings", "courses", "classes", "lookup", "history"],
-  lecturer: ["roster", "catalog", "offerings", "lookup"],
-  manager: ["users", "departments", "terms", "catalog", "offerings", "sections", "lookup", "roster"],
+  student: ["catalog", "lecturers", "offerings", "courses", "classes", "schedule", "history"],
+  lecturer: ["teaching", "old", "catalog", "offerings"],
+  manager: ["users", "departments", "terms", "catalog", "offerings", "sections", "archive", "reports"],
 };
 const login = document.querySelector("#login");
 const form = document.querySelector("#login-form");
@@ -73,8 +76,14 @@ function page(key, { edit = false, id, success, action } = {}) {
     listView(root, screen, signal, null, tools);
     return;
   }
-  if (key === "lookup") lookupView(root, signal, role === "manager");
-  else listView(root, screen, signal, userId => page("users", { edit: true, id: userId }));
+  const editUser = userId => page("users", { edit: true, id: userId });
+  if (role === "student" && ["courses", "classes", "offerings", "schedule"].includes(key)) {
+    registrationView(root, key, signal);
+  } else if (key === "history") historyView(root, signal);
+  else if (key === "teaching" || key === "old") lecturerView(root, signal, key === "teaching");
+  else if (key === "archive") archiveView(root, signal, editUser);
+  else if (key === "reports") reportsView(root, signal);
+  else listView(root, screen, signal, editUser);
 }
 
 async function establishSession() {

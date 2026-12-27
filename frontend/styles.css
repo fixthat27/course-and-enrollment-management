@@ -81,3 +81,25 @@ nav button[aria-current="page"] { font-weight: bold; background: #dfe8d9; box-sh
   #content { padding: 24px 5%; }
   .form-grid { grid-template-columns: 1fr; }
 }
+.record { overflow-wrap: anywhere; padding: 18px 22px; }
+.record > h2 { font: 600 1.05rem/1.4 "Segoe UI", sans-serif; letter-spacing: 0; }
+.record summary { cursor: pointer; color: var(--forest); }
+.summary-note { display: block; margin: 5px 0 0 1rem; color: var(--quiet); font-size: .88rem; font-weight: 400; }
+.record[open] > summary { padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.record .record { background: #fff; }
+.class-line { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+  margin-top: 10px; padding: 15px 18px; border: 1px solid var(--line); border-radius: 6px; }
+.class-line small { color: var(--quiet); }
+.class-line.chosen { border-color: #42856a; background: #edf6e6; box-shadow: inset 4px 0 #42856a; }
+.class-line.confirmed { background: var(--forest); color: white; border-color: var(--forest); }
+.class-line.confirmed small { color: #def1ce; }
+.class-line.muted-choice { background: #f5f5ef; color: var(--quiet); }
+.class-line[aria-disabled] { opacity: .64; }
+.grade-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 14px; }
+.grade-form input { width: 8rem; }
+.grade-form > :last-child { flex-basis: 100%; }
+@media (max-width: 760px) {
+  .record { padding: 14px; }
+  .class-line { padding: 12px; }
+  .grade-form input { max-width: 100%; width: 6rem; }
+}
