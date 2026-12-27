@@ -1,5 +1,5 @@
 import { api, choices } from "./api.js";
-import { button, disclosure, element, field, localTime, meeting, notice, roles, statuses, submitOnce, table, termLabel } from "./ui.js";
+import { accountBadge, badge, button, courseLabel, disclosure, displayTime, element, field, meeting, notice, roles, statuses, submitOnce, table, termLabel } from "./ui.js";
 
 const code = ["Course code", "course_code"];
 const department = ["Department", "department_name"];
@@ -9,9 +9,11 @@ const courseFilters = [["course_code", "Course code"], ["course_title", "Course 
 const search = [["q", "Course, department or term"]];
 const windowLabel = (row, phase) => {
   const start = row[phase + "_reg_start"];
-  if (!start) return "Closed";
-  return (row[phase + "_reg_open"] ? "Open · " : "") + localTime(start).replace("T", " ") + " – " +
-    localTime(row[phase + "_reg_end"]).replace("T", " ");
+  if (!start) return badge("Closed");
+  const cell = element("div");
+  cell.append(badge(row[phase + "_reg_open"] ? "Open" : "Closed"),
+    element("small", "d-block mt-1", displayTime(start) + " – " + displayTime(row[phase + "_reg_end"])));
+  return cell;
 };
 
 export const screens = {
@@ -27,15 +29,21 @@ export const screens = {
   archive: { title: "Old records" },
   users: { title: "Accounts", path: "/manager/users",
     filters: [["q", "Name, email or profile code"], ["role", "Role", { options: ["", ...roles] }],
-      ["status", "Status", { options: ["", ...statuses] }]], cards: accounts },
+      ["status", "Status", { options: ["", ...statuses] }]],
+    columns: [["Name", "full_name"], ["Code", "profile_code"], ["Role", "role"], ["Email", "email"],
+      ["Status", r => accountBadge(r.status)]] },
   departments: { title: "Departments", path: "/manager/departments",
     columns: [["Department", "name"], ["Contact email", "email"]] },
   terms: { title: "Terms", path: "/manager/terms",
     filters: [["term", "Term code"], ["sort", "Sort first by", { options: ["academic_year", "semester"] }]],
-    columns: [term, ["Current", r => r.is_current ? "Yes" : "No"],
+    columns: [term, ["Current", r => r.is_current ? badge("Current", "good") : "—"],
       ["Course registration (UTC+7)", r => windowLabel(r, "course")], ["Class registration (UTC+7)", r => windowLabel(r, "class")]] },
   sections: { title: "Course classes", path: "/manager/classes", filters: [["q", "Class, course, lecturer, room, department or term"]],
-    columns: [department, ["Class", "class_code"], code, ["Course", "title"], term, ["Lecturer", "lecturer_name"],
+    columns: [["Class", "class_code"], ["Course", r => {
+      const cell = element("div", "", courseLabel(r));
+      cell.append(element("small", "d-block", r.department_name));
+      return cell;
+    }], term, ["Lecturer", "lecturer_name"],
       ["Schedule", meeting], ["Room", "room"], ["Seats", r => r.enrolled_count + " / " + r.capacity], status] },
 };
 
@@ -49,14 +57,6 @@ function contacts(rows) {
     const item = disclosure(row.full_name, row.lecturer_code);
     item.append(element("p", "mt-3 mb-1", row.email), element("p", "", row.department_name ?? "No department"));
     for (const course of row.courses ?? []) item.append(element("div", "", course.course_code + " · " + course.title));
-    return item;
-  });
-}
-
-function accounts(rows, editUser) {
-  return rows.map(row => {
-    const item = disclosure(row.full_name, [row.profile_code, row.role, row.status].filter(Boolean).join(" · "));
-    item.append(element("p", "mt-3", row.email), button("View / Edit profile", () => editUser(row.id)));
     return item;
   });
 }
@@ -94,6 +94,7 @@ export function listView(root, screen, signal, editUser, management) {
   root.append(results, detail);
   const columns = [...(spec.columns ?? [])];
   if (management) columns.push(["Actions", management]);
+  else if (editUser && spec.path === screens.users.path) columns.push(["Actions", r => button("Edit", () => editUser(r.id))]);
   else if (screen === screens.catalog) columns.push(["Teaching", r => lecturerButton(r, signal, detail)]);
 
   async function load(offset = 0) {
@@ -108,15 +109,15 @@ export function listView(root, screen, signal, editUser, management) {
       const data = await api(spec.path, { query: params, signal });
       const rows = spec.array ? data : data.items;
       if (!rows.length) results.replaceChildren(notice("No matching records."));
-      else if (spec.cards) results.replaceChildren(...spec.cards(rows, editUser));
+      else if (spec.cards) results.replaceChildren(...spec.cards(rows));
       else results.replaceChildren(table(columns, rows));
       if (!spec.array && (data.total > limit || offset)) {
         const bar = element("div", "pagination-bar");
-        const previous = button("← Previous", () => load(Math.max(0, offset - limit)));
-        const next = button("Next →", () => load(offset + limit));
+        const previous = button("Previous", () => load(Math.max(0, offset - limit)));
+        const next = button("Next", () => load(offset + limit));
         previous.disabled = !offset;
         next.disabled = offset + limit >= data.total;
-        bar.append(element("span", "", (offset + 1) + "–" + (offset + rows.length) + " / " + data.total), previous, next);
+        bar.append(element("span", "", (offset + 1) + "–" + (offset + rows.length) + " of " + data.total), previous, next);
         results.append(bar);
       }
     } catch (error) { if (!signal.aborted) results.replaceChildren(notice(error.message, true)); }

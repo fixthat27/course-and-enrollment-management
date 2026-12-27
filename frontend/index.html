@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#183f38">
+  <meta name="theme-color" content="#aa1d2b">
   <title>Academic portal · Course &amp; Enrollment</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./vendor/bootstrap/bootstrap.min.css">
@@ -12,34 +12,35 @@
 </head>
 <body>
   <header class="masthead">
+    <div id="term"></div>
     <div class="brand"><span class="book-mark" aria-hidden="true"></span> Course &amp; Enrollment</div>
     <div id="session"></div>
   </header>
   <main id="login">
     <div class="login-layout">
       <section class="cover" aria-labelledby="portal-title">
-        <div class="cover-rule" aria-hidden="true"></div>
-        <h1 id="portal-title">Academic<br><em>portal.</em></h1>
+        <h1 id="portal-title">From course request to final grade</h1>
         <div class="book-art" aria-hidden="true"><i></i><i></i><i></i></div>
-        <p>Courses <span>/</span> Classes <span>/</span> Enrollment</p>
+        <p>Course registration, class schedules and grades</p>
       </section>
       <section class="login-form-panel">
         <form id="login-form">
-          <span class="eyebrow" lang="en">Account access</span>
           <h2>Sign in</h2>
-          <p class="intro">Sign in with your academic account to continue.</p>
+          <p class="intro">Use your academic account</p>
           <label for="email">Email</label>
           <input class="form-control" type="email" id="email" name="email" autocomplete="username" required>
           <label for="password">Password</label>
           <input class="form-control" type="password" id="password" name="password" autocomplete="current-password" maxlength="128" required>
           <p id="login-message" role="status"></p>
-          <button type="submit" class="btn btn-primary submit-login">Sign in <span aria-hidden="true">→</span></button>
+          <button type="submit" class="btn btn-primary submit-login">Sign in</button>
         </form>
       </section>
     </div>
   </main>
   <div id="workspace" hidden>
-    <aside><div class="eyebrow" id="role"></div><nav id="menu" aria-label="Portal navigation"></nav></aside>
+    <a class="skip-link" id="skip" href="#content">Skip to content</a>
+    <nav id="menu" aria-label="Portal navigation"></nav>
+    <aside id="registered" aria-label="Registered courses" hidden></aside>
     <main id="content" tabindex="-1"></main>
   </div>
   <noscript>Enable JavaScript to sign in to the academic portal.</noscript>

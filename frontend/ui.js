@@ -44,25 +44,51 @@ export function notice(text, error = false) {
   return node;
 }
 
+const tones = { Open: "good", Active: "good", Completed: "good", Verified: "good",
+  Selected: "pending", Studying: "pending", Ongoing: "pending", Locked: "final", Dropped: "bad" };
+
+export function badge(text, tone = tones[text] ?? "neutral") {
+  return element("span", "status status-" + tone, text);
+}
+// A locked request is confirmed. A locked account is blocked.
+export const accountBadge = text => badge(text, text.toLowerCase() === "active" ? "good" : "bad");
+export const count = (total, noun) => total + " " + noun + (total === 1 ? "" : noun.endsWith("s") ? "es" : "s");
+
 export function table(columns, rows) {
   if (!rows.length) return notice("No matching records.");
   const wrap = element("div", "table-responsive");
   wrap.tabIndex = 0;
   wrap.setAttribute("role", "region");
   wrap.setAttribute("aria-label", "Search results");
+  // Explicit roles keep table semantics when small screens stack the cells.
   const grid = element("table", "table");
+  grid.setAttribute("role", "table");
   const header = grid.createTHead().insertRow();
-  for (const [label] of columns) {
-    const th = element("th", "", label);
+  header.setAttribute("role", "row");
+  const read = (row, key) => typeof key === "function" ? key(row) : row[key];
+  const numbers = new Set();
+  for (const [label, key] of columns) {
+    const values = rows.map(row => read(row, key)).filter(value => value != null);
+    const numeric = values.length > 0 && values.every(value => typeof value === "number");
+    if (numeric) numbers.add(label);
+    const th = element("th", numeric ? "number" : "", label);
     th.scope = "col";
+    th.setAttribute("role", "columnheader");
     header.append(th);
   }
   const body = grid.createTBody();
   for (const row of rows) {
     const tr = body.insertRow();
-    for (const [, key] of columns) {
-      const value = typeof key === "function" ? key(row) : row[key];
-      tr.insertCell().append(value ?? "—");
+    tr.setAttribute("role", "row");
+    for (const [label, key] of columns) {
+      const value = key === "status" && row[key] ? badge(row[key]) : read(row, key);
+      const cell = tr.insertCell();
+      cell.setAttribute("role", "cell");
+      cell.dataset.label = label;
+      if (numbers.has(label)) cell.className = "number";
+      else if (typeof value === "string" && value.length < 18) cell.className = "short";
+      if (["Course code", "Class", "Class code"].includes(label) && value) cell.classList.add("code");
+      cell.append(value ?? "—");
     }
   }
   wrap.append(grid);
@@ -86,11 +112,14 @@ export function submitOnce(form, handler) {
 
 export const termLabel = row => row.academic_year + " · Semester " + row.semester;
 export const courseLabel = row => row.course_code + " · " + (row.title ?? row.course_name);
-export const day = row => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][row.day_of_week - 1];
+export const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+export const day = row => weekdays[row.day_of_week - 1].slice(0, 3);
 export const meeting = row => day(row) + " " + row.start_time.slice(0, 5) + "–" + row.end_time.slice(0, 5);
 
 // datetime-local has no zone. Always use Vietnam time, even on a laptop in a different zone.
 export const localTime = utc => utc ? new Date(Date.parse(utc) + 7 * 3600000).toISOString().slice(0, 19) : "";
+export const displayTime = utc => utc ? new Date(utc).toLocaleString("en-GB", { timeZone: "Asia/Ho_Chi_Minh",
+  day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 export const utcTime = local => local ? new Date(local + "+07:00").toISOString() : null;
 
 export function card(title, subtitle = "") {
