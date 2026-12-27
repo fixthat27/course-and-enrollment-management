@@ -144,7 +144,7 @@ def test_class_assignment_and_schedule(db):
     client = authorized_client()
     lecturer = class_service.get_course_class(1)["lecturer"]
     payload = dict(course_offering_id=1, class_code="LAB01", lecturer=lecturer, room="R1",
-                   day_of_week="Monday", start_time="09:00", end_time="10:00", capacity=1)
+                   day_of_week="Monday", start_time="09:20", end_time="10:05", capacity=1)
     created = client.post(f"{BASE}/classes", json=payload)
     assert created.status_code == 201, created.text
     item = created.json()
@@ -154,9 +154,9 @@ def test_class_assignment_and_schedule(db):
         "SELECT lecturer_id, day_of_week, status FROM dbo.CourseClasses WHERE id = ?", item["id"]
     ).fetchone()
     assert tuple(stored) == (4, 1, "Open")
-    assert client.patch(path, json={"start_time": "10:00"}).status_code == 422
+    assert client.patch(path, json={"start_time": "10:05"}).status_code == 422
     assert client.patch(path, json={"status": "Inactive"}).json()["status"] == "Inactive"
-    assert client.get(path).json()["start_time"] == "09:00:00"
+    assert client.get(path).json()["start_time"] == "09:20:00"
     assert client.post(f"{BASE}/classes", json={**payload, "course_offering_id": 2}).status_code == 409
     assert client.delete(path).status_code == 204
     assert client.delete(f"{BASE}/classes/1").status_code == 409
@@ -393,7 +393,7 @@ def test_manager_catalog_to_assignment_and_removal(db):
     parent = f"{MANAGER}/offerings/{offering['id']}"
     participants = f"/courses/{course['id']}/lecturers"
     payload = dict(offering_id=offering["id"], class_code="TEST-GROUP-1", lecturer_id=4,
-                   room="R1", day_of_week=2, start_time="07:00", end_time="09:00:00", capacity=25)
+                   room="R1", day_of_week=2, start_time="06:45", end_time="09:10:00", capacity=25)
     check_error(client.post(MANAGER + "/classes", json=payload), 409, "LECTURER_NOT_PARTICIPATING")
     check_error(client.post(MANAGER + participants, json={"lecturer_id": 8}), 409, "LECTURER_INACTIVE")
     for lecturer in (4, 5):
@@ -470,7 +470,7 @@ def test_invalid_assignment_and_offering_edits_are_atomic(db):
     client = authorized_client()
     path = MANAGER + "/classes"
     payload = dict(offering_id=1, class_code="LAB-SQL-TEST", lecturer_id=4,
-                   room="Lab", day_of_week=3, start_time="09:00", end_time="10:00", capacity=5)
+                   room="Lab", day_of_week=3, start_time="09:20", end_time="10:05", capacity=5)
     created = client.post(path, json=payload)
     assert created.status_code == 201
     detail = f"{path}/{created.json()['id']}"
@@ -484,6 +484,78 @@ def test_invalid_assignment_and_offering_edits_are_atomic(db):
     parent = f"{MANAGER}/offerings/{offering['id']}"
     check_error(client.patch(parent, json={"course_id": 2}), 409, "COURSE_INACTIVE")
     assert client.get(parent).json() == offering
+
+
+def test_generated_student_codes_and_account_filters(db):
+    from app.modules.identity.validations import admission_year_now
+
+    client = authorized_client()
+    year = admission_year_now()
+    for number in (1, 2):
+        response = client.post(MANAGER + "/users", json={
+            "email": f"new{number}@example.org", "password": "TestOnly123", "full_name": "New student",
+        })
+        assert response.status_code == 201, response.text
+        profile = response.json()["profile"]
+        assert response.json()["status"] == "Active" and profile["status"] == "Undergraduate"
+        assert profile["admission_year"] == year
+        assert profile["student_code"] == f"SV{year}{number:05d}"
+    for archive in (True, False):
+        result = client.get(MANAGER + "/users", params={"archive": archive}).json()
+        assert result["total"] and all((u["status"] != "Active") == archive for u in result["items"])
+
+
+def test_future_terms_defaults_and_archives(db):
+    client = authorized_client()
+    path = MANAGER + "/terms"
+    for year, semester in ((2025, 3), (2026, 1)):
+        check_error(client.post(path, json=dict(academic_year=year, semester=semester)), 422, "VALIDATION_ERROR")
+    data = dict(academic_year=2026, semester=2, class_reg_start="2026-08-01T07:15:00+07:00",
+                class_reg_end="2026-08-01T07:45:00+07:00")
+    for bad in ("07:16:00", "07:15:01"):
+        check_error(client.post(path, json={**data, "class_reg_start": f"2026-08-01T{bad}+07:00"}),
+                    422, "VALIDATION_ERROR")
+    future = client.post(path, json=data).json()
+    course = client.post(MANAGER + "/courses", json=dict(course_code="DEFAULT", title="Defaults",
+                         department_id=1, credit=3)).json()
+    assert course["status"] == "Active" and course["progress_weight"] == course["final_weight"] == 0.5
+    offering = client.post(MANAGER + "/offerings", json={"course_id": course["id"], "term_id": future["id"]}).json()
+    for resource, flag in (("terms", "archive"), ("courses", "inactive_only"),
+                           ("offerings", "archive"), ("classes", "archive")):
+        def ids(params):
+            page = client.get(MANAGER + "/" + resource, params={"limit": 100, **params}).json()
+            return {row["id"] for row in page["items"]}
+        active, old = ids({flag: False}), ids({flag: True})
+        assert not active & old and active | old == ids({})
+        if resource == "terms":
+            assert active == {1, future["id"]} and old == {2, 3}
+        if resource == "offerings":
+            assert offering["id"] in active
+
+
+def test_lecturer_overlap_and_periods(db):
+    client = authorized_client()
+    path = MANAGER + "/classes"
+    assert client.post(MANAGER + "/courses/1/lecturers", json={"lecturer_id": 5}).status_code == 201
+    data = dict(offering_id=1, class_code="AM1", lecturer_id=4, room="A", day_of_week=7,
+                start_time="06:45", end_time="07:30", capacity=20)
+
+    def create(code, **changes):
+        return client.post(path, json={**data, "class_code": code, **changes})
+
+    assert create("AM1").status_code == 201
+    check_error(create("INVALID", start_time="06:46"), 422, "VALIDATION_ERROR")
+    check_error(create("OVERLAP", end_time="08:15"), 409, "SCHEDULE_CONFLICT")
+    check_error(create("SECONDS", end_time="07:30:01"), 422, "VALIDATION_ERROR")
+    check_error(create("CROSS", end_time="13:15"), 422, "VALIDATION_ERROR")
+    assert create("PM", start_time="12:30", end_time="17:30").status_code == 201
+    assert create("EVE", start_time="17:45", end_time="19:15").status_code == 201
+    adjacent = create("AM2", start_time="07:30", end_time="08:15").json()
+    check_error(client.patch(f"{path}/{adjacent['id']}", json={"start_time": "06:45"}), 409, "SCHEDULE_CONFLICT")
+    other = create("AM3", lecturer_id=5).json()
+    url = f"{path}/{other['id']}"
+    check_error(client.put(url + "/lecturer", json={"lecturer_id": 4}), 409, "SCHEDULE_CONFLICT")
+    assert client.get(url).json()["lecturer_id"] == 5
 
 
 def test_seed_integrity_and_demo_states(db):

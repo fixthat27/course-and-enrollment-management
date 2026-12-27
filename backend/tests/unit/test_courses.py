@@ -247,7 +247,7 @@ def test_catalog_sql_diagnostic_is_not_exposed(manager):
     assert "sensitive diagnostic" not in response.text
 
 
-@pytest.mark.parametrize("weights", [{}, {"progress_weight": 0.4}, {"progress_weight": None, "final_weight": 1},
+@pytest.mark.parametrize("weights", [{"progress_weight": 0.5}, {"status": "Inactive"}, {"progress_weight": 0.4}, {"progress_weight": None, "final_weight": 1},
                                      {"progress_weight": -0.1, "final_weight": 1.1},
                                      {"progress_weight": 0.555, "final_weight": 0.445},
                                      {"progress_weight": 0.1, "final_weight": 0.8}])

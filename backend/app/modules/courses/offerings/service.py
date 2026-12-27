@@ -56,5 +56,5 @@ def delete_course_offering(course_offering_id: int) -> bool:
         return repository.delete_course_offering(course_offering_id)
 
 
-def list_page(limit, offset, q=None, archive=False, is_current=None):
+def list_page(limit, offset, q=None, archive=None, is_current=None):
     return repository.list_page(limit, offset, q, archive, is_current)

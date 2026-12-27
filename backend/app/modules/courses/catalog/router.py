@@ -60,7 +60,7 @@ def delete_course(course_id: RecordId):
 
 
 @manager_router.get("", response_model=Page[ManagerCourseResponse])
-def list_managed_courses(page: Paging, q: str | None = None, inactive_only: bool = False):
+def list_managed_courses(page: Paging, q: str | None = None, inactive_only: bool | None = None):
     return service.list_page(*page, q, inactive_only)
 
 

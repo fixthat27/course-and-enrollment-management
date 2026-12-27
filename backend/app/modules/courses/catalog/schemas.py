@@ -1,7 +1,7 @@
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.shared.types import BodyId
 from app.shared.schemas import CourseCode, CourseStatus, PatchModel, Title
@@ -22,9 +22,15 @@ class CourseBase(BaseModel):
     department_id: BodyId
     description: Description | None = None
     credits: Credits
-    progress_weight: Weight
-    final_weight: Weight
-    status: CourseStatus = "Active"
+    progress_weight: Weight = Decimal("0.50")
+    final_weight: Weight = Decimal("0.50")
+    status: Literal["Active"] = "Active"
+
+    @model_validator(mode="after")
+    def paired_weights(self):
+        if ("progress_weight" in self.model_fields_set) != ("final_weight" in self.model_fields_set):
+            raise ValueError("Supply both weights or leave both blank")
+        return self
 
 
 class CourseCreate(CourseBase):

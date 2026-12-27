@@ -185,8 +185,10 @@ def list_page(limit, offset, q, inactive_only):
     Returns:
         Page ordered by ID.
     """
-    query, params = search_rows(_COURSE_SELECT, ["c.course_code", "c.title", "d.name"], q,
-                                ["c.status = 'Inactive'"] if inactive_only else [])
+    conditions = []
+    if inactive_only is not None:
+        conditions.append("c.status = 'Inactive'" if inactive_only else "c.status = 'Active'")
+    query, params = search_rows(_COURSE_SELECT, ["c.course_code", "c.title", "d.name"], q, conditions)
     return fetch_page(query, limit, offset, *params)
 
 

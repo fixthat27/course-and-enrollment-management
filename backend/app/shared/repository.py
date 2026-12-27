@@ -79,6 +79,14 @@ def delete_row(table: str, record_id: int) -> bool:
         return cursor.fetchone() is not None
 
 
+# A future term is not historical just because is_current is false.
+PAST_TERM = """EXISTS (
+    SELECT 1 FROM dbo.Terms current_term WHERE current_term.is_current = 1
+      AND (current_term.academic_year > t.academic_year OR
+           (current_term.academic_year = t.academic_year AND current_term.semester > t.semester))
+)"""
+
+
 _ORDERS = {
     "id": "id", "academic_year": "academic_year DESC, semester DESC, id",
     "semester": "semester DESC, academic_year DESC, id",

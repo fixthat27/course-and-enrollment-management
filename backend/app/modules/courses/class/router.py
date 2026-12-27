@@ -40,7 +40,7 @@ def delete_course_class(class_id: RecordId):
 
 
 @manager_router.get("", response_model=Page[ManagedClassResponse])
-def list_managed_classes(page: Paging, q: str | None = None, archive: bool = False,
+def list_managed_classes(page: Paging, q: str | None = None, archive: bool | None = None,
                          is_current: bool | None = None):
     return service.list_page(*page, q, archive, is_current)
 

@@ -2,7 +2,7 @@
 
 from ..utils import search_rows
 from app.shared.database.rows import fetch_one_dict
-from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
+from app.shared.repository import PAST_TERM, delete_row, fetch_all, fetch_one, fetch_page, update_row
 
 
 _CLASS_SELECT = """
@@ -72,6 +72,18 @@ def assignment_exists(cursor, offering_id, lecturer_id):
         JOIN dbo.Users AS u WITH (HOLDLOCK) ON u.id = p.lecturer_id
         WHERE o.id = ? AND p.lecturer_id = ? AND UPPER(u.status) = 'ACTIVE' AND UPPER(u.role) = 'LECTURER'
     """, offering_id, lecturer_id).fetchone() is not None
+
+
+def teaching_conflict(cursor, lecturer_id, term_id, day, start, end, exclude_id):
+    """Serialize concurrent assignments even when this lecturer has no classes yet."""
+    cursor.execute("SELECT id FROM dbo.Lecturers WITH (UPDLOCK, HOLDLOCK) WHERE id = ?", lecturer_id).fetchone()
+    return cursor.execute("""
+        SELECT TOP (1) cl.class_code
+        FROM dbo.CourseClasses cl WITH (HOLDLOCK)
+        JOIN dbo.CourseOfferings o WITH (HOLDLOCK) ON o.id = cl.offering_id
+        WHERE cl.lecturer_id = ? AND o.term_id = ? AND cl.day_of_week = ?
+          AND cl.start_time < ? AND cl.end_time > ? AND cl.id <> ?
+    """, lecturer_id, term_id, day, end, start, exclude_id).fetchval()
 
 
 def class_has_requests(cursor, class_id):
@@ -185,12 +197,15 @@ def list_page(limit, offset, q, archive, is_current):
         limit: Page size.
         offset: Rows skipped.
         q: Literal search text, including displayed term code.
-        archive: Restrict to records that are not Open.
+        archive: Past or unavailable records, their complement, or all when omitted.
         is_current: Optional term scope.
     Returns:
         Stable page ordered by department_name with a total.
     """
-    conditions = ["cl.status <> 'Open'"] if archive else []
+    conditions = []
+    if archive is not None:
+        archived = f"(cl.status <> 'Open' OR o.status <> 'Open' OR c.status <> 'Active' OR {PAST_TERM})"
+        conditions.append(archived if archive else "NOT " + archived)
     if is_current is not None:
         conditions.append("t.is_current = 1" if is_current else "t.is_current = 0")
     columns = ["cl.class_code", "cl.room", "u.full_name", "c.course_code", "c.title", "d.name", "CONCAT(t.academic_year, t.semester)"]

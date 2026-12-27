@@ -2,7 +2,7 @@
 
 from ..utils import literal_pattern, search_rows
 from app.shared.database.rows import fetch_one_dict
-from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
+from app.shared.repository import PAST_TERM, delete_row, fetch_all, fetch_one, fetch_page, update_row
 
 
 _OFFERING_SELECT = """
@@ -211,12 +211,15 @@ def list_page(limit, offset, q, archive, is_current):
         limit: Page size.
         offset: Rows skipped.
         q: Literal search text, including displayed term code.
-        archive: Restrict to records that are not Open.
+        archive: Past or unavailable records, their complement, or all when omitted.
         is_current: Optional term scope.
     Returns:
         Stable page ordered by id with a total.
     """
-    conditions = ["o.status <> 'Open'"] if archive else []
+    conditions = []
+    if archive is not None:
+        archived = f"(o.status <> 'Open' OR c.status <> 'Active' OR {PAST_TERM})"
+        conditions.append(archived if archive else "NOT " + archived)
     if is_current is not None:
         conditions.append("t.is_current = 1" if is_current else "t.is_current = 0")
     columns = ["c.course_code", "c.title", "d.name", "CONCAT(t.academic_year, t.semester)"]
