@@ -22,7 +22,11 @@ export async function registeredCourses(root, term, signal, open) {
   panel.open = root.querySelector("details")?.open ?? matchMedia("(min-width: 961px)").matches;
   const heading = element("summary", "", "Registered courses");
   heading.append(element("span", "", first.term_credits + " / 25 credits requested"));
-  panel.append(heading);
+  const meter = element("progress", "sidebar-meter");
+  meter.setAttribute("aria-label", "Credits requested");
+  meter.max = 25;
+  meter.value = first.term_credits;
+  panel.append(heading, meter);
   weekdays.forEach((name, index) => {
     const rows = meetings.filter(row => row.day_of_week === index + 1);
     if (rows.length) panel.append(group(name, rows.map(row =>

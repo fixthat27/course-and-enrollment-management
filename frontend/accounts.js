@@ -1,6 +1,45 @@
 import { api, choices } from "./api.js";
 import { button, element, field, notice, roles, statuses, submitOnce } from "./ui.js";
 
+export function profileButton(user, avatar, identity) {
+  const trigger = element("button", "profile-button");
+  trigger.type = "button";
+  trigger.append(avatar, identity);
+  trigger.setAttribute("aria-label", "View profile for " + user.full_name);
+  trigger.setAttribute("aria-haspopup", "dialog");
+  trigger.addEventListener("click", () => {
+    const dialog = element("dialog", "profile-dialog");
+    dialog.setAttribute("aria-labelledby", "profile-name");
+    const header = element("header");
+    const name = element("h2", "", user.full_name);
+    name.id = "profile-name";
+    const title = element("div");
+    title.append(name, element("span", "", user.role));
+    const close = button("Close", () => dialog.close());
+    header.append(avatar.cloneNode(true), title, close);
+    const profile = user.profile ?? {};
+    const details = element("dl");
+    function add(label, value) {
+      details.append(element("dt", "", label), element("dd", "", value ?? "—"));
+    }
+    add("Email", user.email);
+    add(user.role + " code", profile[user.role.toLowerCase() + "_code"]);
+    add("Account status", user.status);
+    add("Date of birth", user.dob);
+    add("Gender", user.gender);
+    if (user.role.toLowerCase() !== "manager") add("Department", profile.department_name);
+    if (user.role.toLowerCase() === "student") {
+      add("Study level", profile.status);
+      add("Admission year", profile.admission_year);
+    }
+    dialog.append(header, details);
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.showModal();
+  });
+  return trigger;
+}
+
 export async function accountForm(root, id, signal, back) {
   let account;
   if (id) {
@@ -39,10 +78,14 @@ export async function accountForm(root, id, signal, back) {
   form.append(accountGrid, element("h2", "h4 mt-4 mb-3", "Profile"), profileGrid, actions, message);
   root.replaceChildren(form);
 
+  const year = Number(new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()));
   function showProfile() {
     const selected = form.elements.role.value;
     const key = selected.toLowerCase() + "_code";
-    profileGrid.replaceChildren(field(key, selected + " code", { required: true, maxLength: 20, value: profile[key] }));
+    profileGrid.replaceChildren();
+    if (selected !== "Student" || id) {
+      profileGrid.append(field(key, selected + " code", { required: true, maxLength: 20, value: profile[key] }));
+    }
     if (selected !== "Manager") {
       const item = field("department_id", "Department", { options: [""] });
       const select = item.querySelector("select");
@@ -51,11 +94,14 @@ export async function accountForm(root, id, signal, back) {
       profileGrid.append(item);
     }
     if (selected === "Student") profileGrid.append(
-      field("admission_year", "Admission year", { type: "number", min: 1956, max: new Date().getFullYear(), value: profile.admission_year }),
+      field("admission_year", "Admission year", { type: "number", min: 1956, max: year, required: !id, value: id ? profile.admission_year : year }),
       field("profile_status", "Study level", {
         options: ["Undergraduate", "Graduate", "Postgraduate"], value: profile.status ?? "Undergraduate",
       }),
     );
+    if (selected === "Student" && !id) {
+      profileGrid.append(element("p", "hint", "Student code is assigned automatically using the admission year."));
+    }
   }
   showProfile();
   form.elements.role.addEventListener("change", showProfile);
@@ -82,7 +128,7 @@ export async function accountForm(root, id, signal, back) {
     message.replaceChildren(notice("Saving account…"));
     try {
       const saved = await api(id ? "/manager/users/" + id : "/manager/users", { method: id ? "PATCH" : "POST", body, signal });
-      if (!signal.aborted) back("Saved account · " + saved.full_name);
+      if (!signal.aborted) back(["Saved account", saved.full_name, saved.profile?.student_code].filter(Boolean).join(" · "));
     } catch (error) {
       if (!signal.aborted) message.replaceChildren(notice(error.message, true));
     }

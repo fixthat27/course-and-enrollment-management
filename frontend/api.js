@@ -42,7 +42,7 @@ export async function api(path, { method = "GET", query = {}, body, signal } = {
     reason = "This feature is awaiting its backend endpoint.";
   }
   if (code === "REGISTRATION_CLOSED") reason = "Registration is closed.";
-  if (code === "SCHEDULE_CONFLICT") reason = "This class overlaps another class in your schedule.";
+  if (code === "SCHEDULE_CONFLICT" && path.startsWith("/student/")) reason = "This class overlaps another class in your schedule.";
   if (code === "CREDIT_LIMIT_EXCEEDED") reason = "This selection would exceed the 25-credit limit.";
   if (code === "INVALID_CREDENTIALS") reason = "Incorrect email or password.";
   if (code === "CLASS_FULL") reason = "This class is full. Please choose another class.";
