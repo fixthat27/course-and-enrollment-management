@@ -7,6 +7,7 @@ from app.modules.courses.catalog.schemas import PublicLecturer
 from app.modules.courses.utils import literal_pattern
 from app.shared.http import Page, Paging, catalog_router
 from app.shared.repository import fetch_page
+from app.shared.types import ListSort
 
 router = catalog_router("/lecturers", "Lecturer directory")
 
@@ -28,7 +29,7 @@ def _matches(column):
     return f"dbo.fn_RemoveVietnameseDiacritics({column}) COLLATE Vietnamese_CI_AI LIKE pattern.value"
 
 
-def search_lecturers(q, limit, offset):
+def search_lecturers(q, limit, offset, sort: ListSort = "department"):
     sql = "SELECT id, lecturer_code, full_name, email, department_name, courses FROM dbo.vw_PublicLecturers"
     params = []
     if q:
@@ -42,12 +43,12 @@ def search_lecturers(q, limit, offset):
             )
         """
         params.append(literal_pattern(q))
-    page = fetch_page(sql, limit, offset, *params, sort="lecturer_department")
+    page = fetch_page(sql, limit, offset, *params, sort=f"lecturer_{sort}")
     for item in page["items"]:
-        item["courses"] = json.loads(item["courses"])
+        item["courses"] = [] if item["courses"] is None else json.loads(item["courses"])
     return page
 
 
 @router.get("", response_model=Page[LecturerItem])
-def list_lecturers(paging: Paging, q: str | None = None):
-    return search_lecturers(q, *paging)
+def list_lecturers(paging: Paging, q: str | None = None, sort: ListSort = "department"):
+    return search_lecturers(q, *paging, sort=sort)

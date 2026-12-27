@@ -1,15 +1,23 @@
 """Integration contract on the existing rollback-only SQL Server fixture."""
 import re
 
+import pytest
+
 from test_courses_sqlserver import SCRIPTS, authorized_client, db, pytestmark
 
 
-def test_directory_contract(db):
+@pytest.fixture
+def directory(db):
     cursor = db.cursor()
     for name in ("06_functions_thinh.sql", "07_views_thinh.sql"):
         for batch in re.split(r"(?im)^GO\s*$", (SCRIPTS / name).read_text(encoding="utf-8")):
             if batch.strip():
                 cursor.execute(batch)
+    return cursor
+
+
+def test_directory_contract(directory):
+    cursor = directory
     cursor.execute("UPDATE dbo.Users SET full_name=N'Đặng Test [%_]' WHERE id IN (4,5)")
     client = authorized_client(9)
 
@@ -45,3 +53,27 @@ def test_directory_contract(db):
         assert cursor.execute("SELECT HAS_PERMS_BY_NAME('dbo.Users','OBJECT','SELECT')").fetchval() == 0
     finally:
         cursor.execute("REVERT")
+
+
+def test_unassigned_lecturer_and_directory_sort(directory):
+    created = authorized_client().post("/api/v1/manager/users", json={
+        "role": "Lecturer", "full_name": "AAA Lecturer", "email": "unassigned@example.org",
+        "password": "TestOnly123",
+    })
+    assert created.status_code == 201, created.text
+    code = created.json()["profile"]["lecturer_code"]
+    client = authorized_client(9)
+    path = "/api/v1/lecturers"
+
+    def items(**params):
+        response = client.get(path, params=params)
+        assert response.status_code == 200, response.text
+        return response.json()["items"]
+
+    assert items(q=code)[0]["courses"] == []
+    assert items() == items(sort="department")
+    assert items(sort="name", limit=1)[0]["lecturer_code"] == code
+    codes = [row["lecturer_code"] for row in items(sort="code")]
+    assert codes == sorted(codes)
+    assert items(sort="code", limit=1, offset=1)[0]["lecturer_code"] == codes[1]
+    assert client.get(path, params={"sort": "invalid"}).status_code == 422
