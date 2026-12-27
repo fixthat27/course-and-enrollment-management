@@ -1,4 +1,5 @@
 import { api, choices } from "./api.js";
+import { importForm, templates } from "./bulk-import.js";
 import { accountBadge, button, element, field, listSort, notice, submitOnce, table, localTime, utcTime, weekdays, meeting } from "./ui.js";
 
 // HUST decision 80/QĐ-ĐHBK-ĐT. Only consecutive periods in one shift.
@@ -47,7 +48,11 @@ export const managedResources = {
 export function managementTools(head, key, open) {
   const [, label] = managedResources[key];
   const create = button("Create " + label, () => open("Create " + label), true);
-  head.append(create);
+  if (templates[key]) {
+    const actions = element("div", "d-flex flex-wrap gap-2");
+    actions.append(button("Import file", () => open("Import " + managedResources[key][0])), create);
+    head.append(actions);
+  } else head.append(create);
   return row => {
     const tools = element("div", "row-actions");
     tools.append(button("Edit", () => open("Edit " + label, row.id)));
@@ -118,6 +123,9 @@ async function participation(root, course, signal, back, sort = "department") {
 
 export async function managementForm(root, key, id, action, signal, back) {
   const [resource, label] = managedResources[key];
+  if (templates[key] && action === "Import " + resource) {
+    return importForm(root, key, resource, signal, back, periods);
+  }
   const path = "/manager/" + resource + (id ? "/" + id : "");
   const assigning = action === "Assign lecturer";
   const cancel = button("Back", () => back());
