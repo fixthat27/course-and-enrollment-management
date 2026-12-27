@@ -8,7 +8,7 @@ from app.main import app
 from app.modules.identity.auth import service as auth_service
 from app.modules.identity.auth.tokens import create_access_token
 from app.modules.identity.manage_user import repository, service
-from app.modules.identity.manage_user.schemas import UserCreate, UserFilterQuery, UserUpdate
+from app.modules.identity.manage_user.schemas import StudentCreate, UserCreate, UserFilterQuery, UserUpdate
 from app.shared.utils import hash_password
 
 USER = {"id": 1, "email": "manager@example.com", "full_name": "Manager", "role": "Manager", "status": "Active"}
@@ -30,20 +30,14 @@ def account_writer():
         yield account, profile
 
 
-@pytest.mark.parametrize("role,profile", [("Student", {"student_code": "SV1"}), ("Lecturer", {"lecturer_code": "GV1"}), ("Manager", {"manager_code": "QL1"})])
+@pytest.mark.parametrize("role,profile", [("Manager", {"manager_code": "QL1"})])
 def test_create_role_profile(role, profile, account_writer):
     data = UserCreate(email="test@example.com", password="Password123", full_name="Test", role=role, profile=profile)
     account, profile_insert = account_writer
-    with patch.object(service, "notify_student_created") as notify:
+    with patch.object(service, "notify_account_created") as notify:
         assert service.create_user(data) == USER
-    if role == "Student":
-        notify.assert_called_once_with(USER["id"], data.email, data.password)
-    else:
-        notify.assert_not_called()
+    notify.assert_not_called()
     cursor, values, hashed = account.call_args.args
-    if role == "Student":
-        from app.modules.identity.validations import admission_year_now
-        profile = {**profile, "admission_year": admission_year_now(), "status": "Undergraduate"}
     profile_insert.assert_called_once_with(cursor, USER["id"], role, profile)
     assert "password" not in values
     assert hashed != data.password
@@ -52,7 +46,7 @@ def test_create_role_profile(role, profile, account_writer):
 @pytest.mark.parametrize("profile", [{"lecturer_code": "X"}, {"manager_code": "X"}, {"student_code": None}, {"student_code": "  "}])
 def test_invalid_student_profile(profile):
     with pytest.raises(ValidationError):
-        UserCreate(email="test@example.com", password="Password123", full_name="Test", profile=profile)
+        StudentCreate(personal_email="test@example.com", full_name="Test", profile=profile)
 
 @pytest.mark.parametrize("payload", [{}, {"full_name": None}, {"status": None}, {"profile": None}, {"role": "Manager"}])
 def test_invalid_patch(payload):
@@ -63,7 +57,7 @@ def test_null_and_omitted_patch():
     assert UserUpdate(dob=None).model_dump(exclude_unset=True) == {"dob": None}
 
 def test_password_whitespace_preserved():
-    payload = UserCreate(email="test@example.com", password="  secret  ", full_name="Test", profile={"student_code": "S1"})
+    payload = UserCreate(email="test@example.com", password="  secret  ", full_name="Test", role="Manager")
     assert payload.password == "  secret  "
 
 def test_profile_patch_wrong_role():
@@ -126,12 +120,12 @@ def test_profile_insert_failure_rolls_back():
     connection = MagicMock()
     cursor = connection.cursor.return_value
     cursor.fetchone.return_value = (42,)
-    cursor.execute.side_effect = [cursor, RuntimeError("profile failure")]
-    payload = UserCreate(email=USER["email"], password="Password123", full_name=USER["full_name"],
-                         role="Student", profile={"student_code": "S1"})
+    cursor.execute.side_effect = [cursor, cursor, RuntimeError("profile failure")]
+    cursor.fetchval.return_value = 1
+    payload = StudentCreate(personal_email=USER["email"], full_name=USER["full_name"])
     with patch("app.shared.database.transaction.get_connection", return_value=connection), \
             patch.object(repository, "get_user_by_email", return_value=None), \
-            patch.object(service, "notify_student_created") as notify:
+            patch.object(service, "notify_account_created") as notify:
         with pytest.raises(RuntimeError):
             service.create_user(payload)
     connection.rollback.assert_called_once()

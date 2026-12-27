@@ -89,8 +89,8 @@ def test_create_user_duplicate_email():
         email="exists@edu.vn",
         password="ValidPassword123",
         full_name="User Test",
-        role="Student",
-        profile={"student_code": "SV001"},
+        role="Manager",
+        profile={"manager_code": "M001"},
     )
     with patch("app.modules.identity.manage_user.repository.get_user_by_email", return_value=existing):
         with pytest.raises(service.IdentityError, match="Email already exists"):

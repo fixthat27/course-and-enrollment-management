@@ -140,6 +140,11 @@ def next_student_number(cursor, year):
     """, f"SV{year}" + "[0-9]" * 5).fetchval()
 
 
+def department_email(cursor, department_id):
+    return cursor.execute("SELECT email FROM dbo.Departments WITH (HOLDLOCK) WHERE id = ?",
+                          department_id).fetchval()
+
+
 def next_staff_code(cursor, role):
     """Lock the role's code range, counting legacy numeric suffixes such as MGR003."""
     table = PROFILE_TABLES[role]
