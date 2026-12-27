@@ -9,6 +9,7 @@ from app.modules.enrollment.router import router as enrollment_router
 from app.modules.facility.department import router as department_router
 from app.modules.facility.term import router as term_router
 from app.modules.identity.auth.router import auth_router
+from app.modules.identity.directory import router as lecturer_directory_router
 from app.modules.identity.manage_user.router import manager_router, users_router
 from app.modules.registration.course.router import router as course_requests_router
 from app.modules.registration.history.router import router as student_history_router
@@ -21,6 +22,7 @@ class_requests = import_module("app.modules.registration.class.router")
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(auth_router)
+api_router.include_router(lecturer_directory_router)
 api_router.include_router(users_router)
 api_router.include_router(manager_router)
 api_router.include_router(reports_router)

@@ -1,6 +1,7 @@
 import pyodbc
 
 from .schemas import Profile
+from app.modules.identity.mail import notify_student_created
 from app.modules.identity.exceptions import IdentityError, UserNotFoundError, integrity_error
 from app.modules.identity.manage_user import repository
 from app.modules.identity.validations import PROFILE_FIELDS, admission_year_now, validate_dates, validate_profile_fields
@@ -57,11 +58,15 @@ def create_user(data):
                         raise IdentityError("DUPLICATE_CODE", f"No {data.role} codes left", 409)
             user_id = repository.insert_account(cursor, values, password_hash)
             repository.insert_profile(cursor, user_id, values["role"], values["profile"])
-            return repository.read_account(cursor, user_id)
+            account = repository.read_account(cursor, user_id)
     except pyodbc.IntegrityError as exc:
         if repository.get_user_by_email(data.email):
             raise IdentityError("DUPLICATE_EMAIL", "Email already exists", 409) from exc
         raise integrity_error(exc) from exc
+
+    if data.role == "Student":
+        notify_student_created(user_id, data.email, data.password)
+    return account
 
 
 def update_user(user_id, changes):

@@ -15,7 +15,7 @@ Base `/api/v1`, tài khoản Active qua Bearer. ID là số nguyên dương, kh�
 
 POST tạo trả 201, DELETE trả 204 trống, GET/PATCH/complete trả 200. Lỗi dùng `{"error":{"code":"...","message":"...","details":{}}}`. Áp dụng §6.10, 401 thiếu xác thực, 403 sai quyền, 404 khi tài nguyên Student không thuộc người gọi, 422 sai payload. Không trả chẩn đoán SQL.
 
-## 3. Thịnh · Chờ backend
+## 3. Thịnh · Danh bạ, RBAC và SMTP trên nhánh tích hợp identity
 
 `GET /lecturers` cho tài khoản đăng nhập, nhận `q?`, limit, offset. Tìm theo tên, mã giảng viên, email, môn phụ trách. Trả một phần tử mỗi giảng viên Active, kể cả khi phụ trách nhiều môn. Mỗi item chỉ có các trường sau.
 
@@ -26,7 +26,9 @@ LecturerCatalogItem = PublicLecturer + {courses: {course_code: string, title: st
 
 Dùng `dbo.vw_PublicLecturers`, `dbo.fn_RemoveVietnameseDiacritics`, COLLATE Vietnamese_CI_AI và xử lý đ/Đ trên cả hai vế. Test tên có dấu, bỏ dấu, ký tự LIKE, trùng tên, không lộ dob, gender, password_hash và account status. Không tái dùng Manager user DTO. Tân đã cung cấp `GET /courses/{course_id}/lecturers` trả `Page<PublicLecturer>` theo participation đủ điều kiện. API quản lý participation giữ riêng.
 
-Thịnh bàn giao RBAC theo least privilege, không có secret trong script. SMTP dùng smtplib, biến môi trường và mock test. Sự kiện gửi mail vẫn chờ nhóm chốt.
+Sau schema nền, chạy lần lượt `06_functions_thinh.sql`, `07_views_thinh.sql` và `10_security_roles.sql`. Role `cem_directory_reader` được đọc view danh bạ và gọi hàm chuẩn hóa. Người triển khai quản lý membership riêng.
+
+Sau khi Manager tạo thành công tài khoản và hồ sơ Student, backend gửi email cho sinh viên với địa chỉ đăng nhập và mật khẩu ban đầu do Manager vừa đặt. Cấu hình SMTP_HOST, SMTP_PORT (mặc định 587), SMTP_FROM và cặp SMTP_USERNAME/SMTP_PASSWORD nếu relay yêu cầu đăng nhập. Backend dùng STARTTLS và xác minh chứng chỉ. Khi cấu hình thiếu hoặc relay lỗi, tài khoản đã tạo vẫn trả 201, backend ghi lỗi theo user_id. Mỗi lần tạo chỉ thử gửi một lần.
 
 ## 4. Trí · Đã có backend
 
