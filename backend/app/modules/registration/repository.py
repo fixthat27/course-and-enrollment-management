@@ -286,6 +286,7 @@ def list_requests(cursor, student_id, filters, *, classes=False):
     class_request_id = "children.first_id"
     if classes:
         source += " JOIN dbo.StudentClassRequests x ON x.course_request_id = cr.id"
+        source += " JOIN dbo.CourseClasses target ON target.id = x.class_id"
         page_id = "x.id"
         class_request_id = "p.page_id"
 
@@ -295,8 +296,11 @@ def list_requests(cursor, student_id, filters, *, classes=False):
         source += " AND o.term_id = ?"
         params.append(filters.term_id)
     if filters.q:
-        source += " AND (LOWER(c.course_code) LIKE LOWER(?) OR LOWER(c.title) LIKE LOWER(?))"
-        params += [literal_pattern(filters.q)] * 2
+        fields = ["c.course_code", "c.title"]
+        if classes:
+            fields.append("target.class_code")
+        source += " AND (" + " OR ".join(f"LOWER({field}) LIKE LOWER(?)" for field in fields) + ")"
+        params += [literal_pattern(filters.q)] * len(fields)
     if filters.term:
         source += " AND CONVERT(VARCHAR(12), t.academic_year * 10 + t.semester) LIKE ?"
         params.append(literal_pattern(filters.term))

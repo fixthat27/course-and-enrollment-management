@@ -49,11 +49,15 @@ def insert_enrollment(cursor, course_request_id, class_request_id):
         Inserted enrollment identifiers, status and grades.
     """
     cursor.execute("""
+        SET NOCOUNT ON;
+        DECLARE @changed TABLE (id INT PRIMARY KEY);
         INSERT INTO dbo.StudentEnrollments
             (course_request_id, class_request_id, status, progress_score, final_score, letter_grade)
-        OUTPUT INSERTED.id, INSERTED.course_request_id, INSERTED.class_request_id, INSERTED.status,
-               INSERTED.progress_score, INSERTED.final_score, INSERTED.letter_grade
-        VALUES (?, ?, 'Verified', NULL, NULL, NULL)
+        OUTPUT INSERTED.id INTO @changed
+        VALUES (?, ?, 'Verified', NULL, NULL, NULL);
+        SELECT e.id, e.course_request_id, e.class_request_id, e.status,
+               e.progress_score, e.final_score, e.letter_grade
+        FROM dbo.StudentEnrollments e JOIN @changed x ON x.id = e.id;
     """, course_request_id, class_request_id)
     return fetch_one_dict(cursor)
 

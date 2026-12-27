@@ -47,7 +47,7 @@ Không bắt buộc Docker, microservices, message queue hoặc cache.
 - **2026-12-08 (registration, nhánh `fix/registration`, có hiệu lực khi PR được nhóm duyệt):** giữ toàn bộ DDL hiện hành thay vì migrate theo ERD 1.2. Chỉ siết ràng buộc của hai bảng request: `selected_at NOT NULL`; status chỉ gồm `Selected`, `Locked` (bỏ `Cancelled`); CHECK `Selected` ⇔ `locked_at IS NULL`, `Locked` ⇔ `locked_at IS NOT NULL AND locked_at >= selected_at`.
 
 - **2026-12-27 (Tân xác nhận)** — Giữ 13 bảng, mở rộng Terms với cờ kỳ hiện tại và hai cửa sổ UTC, Courses với hai trọng số bắt buộc. Áp dụng BR-11, BR-19 mới, giới hạn 25 tín chỉ, lọc literal và báo cáo thống kê. Không thêm vai trò Admin, đồng hồ giả, duyệt thay Student, bảng hay trigger audit. Giữ trường lecturer cho ghi legacy. Các thay đổi thuộc module khác được bàn giao theo [contract tích hợp](INTEGRATION_HANDOFF.md).
-- DB trống chạy 01–09 theo [README](../README.md). DB đã có dữ liệu cần backup, mapping từng môn và quyết định kỳ hiện tại trước khi chạy [migration](../database/migrations/001_term_windows_course_weights.sql). Hai cửa sổ mặc định đóng khi nâng cấp. Không thay đổi điểm lịch sử.
+- DB trống chạy 01–10, gồm cả script của Khánh và Thịnh, theo [README](../README.md). DB đã có dữ liệu cần backup, mapping từng môn và quyết định kỳ hiện tại trước khi chạy [migration](../database/migrations/001_term_windows_course_weights.sql). Hai cửa sổ mặc định đóng khi nâng cấp. Không thay đổi điểm lịch sử.
 
 Các điểm DDL khác ERD/bản 1.2 ban đầu. Mục 2–5 và 7 đã được hiệu chỉnh theo bảng này. Tên field trong API contract (mục 6, ví dụ `credit`, `user_id` trong profile) là hợp đồng HTTP, không phải tên cột; thay đổi chúng cần quyết định riêng.
 
@@ -582,7 +582,7 @@ Kết quả kỳ vọng là 0 dòng. Viết các truy vấn tương tự cho enr
 
 ## 6. REST API và API contract
 
-> Bảng dưới mô tả contract mục tiêu. OpenAPI của nhánh Tân chỉ đăng ký API đã có. Các phần đang chờ gồm Lecturer catalog, danh sách lớp của giảng viên, roster, nhập và hoàn tất điểm. GET /student-enrollments/me hiện có là route legacy, khác với /student/history.
+> Bảng dưới mô tả contract mục tiêu. OpenAPI đã có Lecturer catalog, danh sách lớp của giảng viên, roster, nhập và hoàn tất điểm. GET /student-enrollments/me hiện có là route legacy, khác với /student/history.
 
 ### 6.1 Quy ước chung
 
@@ -614,14 +614,14 @@ Các path trong bảng tương đối so với `/api/v1`. Core là phạm vi dem
 | GET | /departments | All | → danh sách khoa | Danh mục |
 | GET | /courses | All | q, department_id, sort? → catalog | Q02 |
 | GET | /courses/{course_id}/lecturers | All | sort? → liên hệ công khai của giảng viên đủ điều kiện | Q05 |
-| GET | /lecturers | All | q? → giảng viên và môn phụ trách | Thịnh, chờ tích hợp |
+| GET | /lecturers | All | q?, sort? (department, name, code) → giảng viên và môn phụ trách | Thịnh |
 | GET | /terms | All | term?, is_current?, sort? → học kỳ và cửa sổ UTC | Danh mục |
 | GET | /courses/offerings | All | course_code?, course_title?, department_name?, term?, sort? → danh sách offering | Q03 |
 | GET | /offerings/{offering_id}/classes | All | → lớp, lịch, giảng viên, chỗ còn | Q04, Q10 |
 | GET | /student/course-requests | Student | term_id, sort? → tiến độ đăng ký | Q07 |
 | POST | /student/course-requests | Student | offering_id → course request | BR-09 |
 | DELETE | /student/course-requests/{id} | Student | → 204 nếu Selected | BR-10 |
-| GET | /student/class-requests | Student | term_id, sort? → lựa chọn lớp | Q07 |
+| GET | /student/class-requests | Student | term_id?, term?, sort?, q? (mã lớp, mã hoặc tên học phần) → lựa chọn lớp | Q07 |
 | POST | /student/class-requests | Student | course_request_id, class_id → class request | BR-12–13 |
 | PATCH | /student/class-requests/{id} | Student | class_id → class request đã đổi | BR-13 |
 | DELETE | /student/class-requests/{id} | Student | → 204 nếu Selected | BR-13 |

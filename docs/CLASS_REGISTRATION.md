@@ -34,10 +34,10 @@ Chạy trong thư mục `backend` với các dependency trong `requirements.txt`
 python -m pytest -q tests/unit
 ```
 
-Bộ integration cần SQL Server cục bộ, driver ODBC và database test riêng tên `CEM_Registration_Test` đã có schema và seed từ script 02–09 (SQL đăng ký đã gộp trong 06–08). Dùng cấu hình kết nối test của dự án. Các test tạo term riêng, dùng Student 9 và 10, ghi dữ liệu thật và giữ lại dữ liệu để hai connection độc lập nhìn thấy các transaction đã commit. Không dùng database chung. Bộ test không tự tạo hoặc xóa database. Fixture new_term chuyển cờ kỳ hiện tại sang kỳ test mới và mở hai cửa sổ. Không chạy server tự chốt trên DB này trong lúc test.
+Bộ integration cần SQL Server cục bộ, driver ODBC và database test riêng tên `CEM_Registration_Test` đã có schema và seed từ toàn bộ script 02–10 theo thứ tự trong [README](../README.md), gồm cả file của Khánh và Thịnh. Bỏ qua 01 để giữ đúng database test. Dùng cấu hình kết nối test của dự án. Các test tạo term riêng, dùng Student 9 và 10, ghi dữ liệu thật và giữ lại dữ liệu để hai connection độc lập nhìn thấy các transaction đã commit. Không dùng database chung. Bộ test không tự tạo hoặc xóa database. Fixture new_term chuyển cờ kỳ hiện tại sang kỳ test mới và mở hai cửa sổ. Không chạy server tự chốt trên DB này trong lúc test.
 
 ```sh
-DB_SERVER=localhost DB_NAME=CEM_Registration_Test REGISTRATION_SQL_TESTS=1 python -m pytest -q tests/integration/test_registration_sqlserver.py tests/integration/test_course_requests_sqlserver.py tests/integration/test_student_records_sqlserver.py
+DB_SERVER=localhost DB_NAME=CEM_Registration_Test REGISTRATION_SQL_TESTS=1 python -m pytest -q tests/integration/test_registration_sqlserver.py tests/integration/test_course_requests_sqlserver.py tests/integration/test_student_records_sqlserver.py tests/integration/test_class_code_search_sqlserver.py tests/integration/test_lecturer_sqlserver.py
 ```
 
 Các ca kiểm tra gồm phân trang, đổi và bỏ chọn, rollback, tranh chỗ cuối, khóa lặp, giảm capacity đồng thời, chọn trùng, đổi hoặc bỏ trong lúc khóa, lịch giao nhau, ca nối tiếp, khác ngày và khác kỳ.

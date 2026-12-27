@@ -29,7 +29,7 @@ class RegistrationFilterQuery(PageQuery):
 
     sort: ListSort = "department"
     term_id: QueryId | None = None
-    q: SearchText | None = Field(default=None, description="Part of the course code or title")
+    q: SearchText | None = Field(default=None, description="Part of the course code or title, or class code for class requests")
     term: SearchText | None = Field(default=None, description="Part of the term code, e.g. 20261")
 
 
