@@ -197,7 +197,7 @@ Example Student payload for `POST /api/v1/manager/users`
 }
 ```
 
-Students default to Active, Undergraduate and the current admission year in Vietnam. Omit student_code to allocate SV followed by the year and a five-digit number. Click the header avatar to see your own profile.
+Students default to Active, Undergraduate and the current admission year in Vietnam. Omit student_code to allocate SV followed by the year and a five-digit number. Lecturer and Manager codes are generated independently as `GVXXXX` and `MGRXXXX` when omitted. Numeric suffixes continue from existing codes, including legacy `MGR003`. Explicit codes remain supported. Click the header avatar to see your own profile.
 
 ### Courses
 

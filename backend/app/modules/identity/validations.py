@@ -10,13 +10,11 @@ PROFILE_FIELDS = {
 }
 
 
-def validate_profile_fields(role, profile, create=False):
+def validate_profile_fields(role, profile):
     fields = profile.model_fields_set
     code = role.lower() + "_code"
     if fields - PROFILE_FIELDS[role]:
         raise ValueError("Profile fields do not match account role")
-    if create and role != "Student" and not getattr(profile, code):
-        raise ValueError(f"{code} is required")
     for key in (code, "status"):
         if key in fields and getattr(profile, key) is None:
             raise ValueError(f"{key} cannot be null")
@@ -38,7 +36,7 @@ def validate_dates(data):
 
 
 def validate_profile(self):
-    validate_profile_fields(self.role, self.profile, create=True)
+    validate_profile_fields(self.role, self.profile)
     return self
 
 

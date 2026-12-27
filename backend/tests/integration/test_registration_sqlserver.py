@@ -154,6 +154,21 @@ def test_concurrent_student_codes(term):
     assert len(first) == len(second) == 11 and int(second[-5:]) == int(first[-5:]) + 1
 
 
+@pytest.mark.parametrize("role,prefix", [("Lecturer", "GV"), ("Manager", "MGR")])
+def test_concurrent_staff_codes(term, role, prefix):
+    from app.modules.identity.manage_user.schemas import UserCreate
+    from app.modules.identity.manage_user.service import create_user
+
+    def create():
+        account = create_user(UserCreate(email=f"{uuid4().hex}@example.org", password=uuid4().hex,
+                                         full_name="Concurrent Staff", role=role))
+        return account["profile"][role.lower() + "_code"]
+
+    first, second = sorted(race(create, create))
+    assert all(code.startswith(prefix) and len(code) == len(prefix) + 4 for code in (first, second))
+    assert int(second[-4:]) == int(first[-4:]) + 1
+
+
 def test_last_seat(term):
     parent = offering(term)
     target = section(parent, capacity=1)

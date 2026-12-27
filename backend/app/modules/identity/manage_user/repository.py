@@ -134,6 +134,20 @@ def next_student_number(cursor, year):
     """, f"SV{year}" + "[0-9]" * 5).fetchval()
 
 
+def next_staff_code(cursor, role):
+    """Lock the role's code range, counting legacy numeric suffixes such as MGR003."""
+    table = PROFILE_TABLES[role]
+    column, prefix = {"Lecturer": ("lecturer_code", "GV"), "Manager": ("manager_code", "MGR")}[role]
+    start = len(prefix) + 1
+    number = cursor.execute(f"""
+        SELECT COALESCE(MAX(TRY_CONVERT(int, SUBSTRING({column}, ?, 4))), 0) + 1
+        FROM dbo.{table} WITH (UPDLOCK, HOLDLOCK)
+        WHERE {column} LIKE ? AND LEN({column}) BETWEEN ? AND ?
+          AND SUBSTRING({column}, ?, 4) NOT LIKE '%[^0-9]%'
+    """, start, prefix + "%", start, start + 3, start).fetchval()
+    return f"{prefix}{number:04d}" if number <= 9999 else None
+
+
 def insert_account(cursor, data, password_hash):
     """Insert an account and obtain its generated ID.
 

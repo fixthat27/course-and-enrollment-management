@@ -83,7 +83,7 @@ export async function accountForm(root, id, signal, back) {
     const selected = form.elements.role.value;
     const key = selected.toLowerCase() + "_code";
     profileGrid.replaceChildren();
-    if (selected !== "Student" || id) {
+    if (id) {
       profileGrid.append(field(key, selected + " code", { required: true, maxLength: 20, value: profile[key] }));
     }
     if (selected !== "Manager") {
@@ -99,8 +99,9 @@ export async function accountForm(root, id, signal, back) {
         options: ["Undergraduate", "Graduate", "Postgraduate"], value: profile.status ?? "Undergraduate",
       }),
     );
-    if (selected === "Student" && !id) {
-      profileGrid.append(element("p", "hint", "Student code is assigned automatically using the admission year."));
+    if (!id) {
+      profileGrid.append(element("p", "hint", selected + " code is assigned automatically" +
+        (selected === "Student" ? " using the admission year." : ".")));
     }
   }
   showProfile();
@@ -128,7 +129,7 @@ export async function accountForm(root, id, signal, back) {
     message.replaceChildren(notice("Saving account…"));
     try {
       const saved = await api(id ? "/manager/users/" + id : "/manager/users", { method: id ? "PATCH" : "POST", body, signal });
-      if (!signal.aborted) back(["Saved account", saved.full_name, saved.profile?.student_code].filter(Boolean).join(" · "));
+      if (!signal.aborted) back(["Saved account", saved.full_name, saved.profile?.[saved.role.toLowerCase() + "_code"]].filter(Boolean).join(" · "));
     } catch (error) {
       if (!signal.aborted) message.replaceChildren(notice(error.message, true));
     }

@@ -788,3 +788,17 @@ def test_only_one_deadline_coordinator_can_run(db):
         other.cursor().execute("SET LOCK_TIMEOUT 2000")
         assert acquire_due_term(other.cursor()) is None
         other.rollback()
+
+
+@pytest.mark.parametrize("role,expected", [("Lecturer", "GV4002"), ("Manager", "MGR0004")])
+def test_staff_code_continues_seed_and_stops_at_limit(db, role, expected):
+    client = authorized_client()
+    payload = dict(role=role, full_name="Staff", email="new@example.org", password="TestOnly123")
+    result = client.post(MANAGER + "/users", json=payload)
+    assert result.status_code == 201, result.text
+    key = role.lower() + "_code"
+    assert result.json()["profile"][key] == expected
+    last = {key: expected[:-4] + "9999"}
+    assert client.post(MANAGER + "/users", json=dict(payload, email="last@example.org", profile=last)).status_code == 201
+    check_error(client.post(MANAGER + "/users", json=dict(payload, email="extra@example.org")), 409, "DUPLICATE_CODE")
+    assert not db.cursor().execute("SELECT id FROM dbo.Users WHERE email = ?", "extra@example.org").fetchone()

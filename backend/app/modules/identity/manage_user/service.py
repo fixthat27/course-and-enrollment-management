@@ -49,6 +49,12 @@ def create_user(data):
                 if number > 99999:
                     raise IdentityError("DUPLICATE_CODE", "No student codes left for this admission year", 409)
                 profile["student_code"] = f"SV{year}{number:05d}"
+            elif data.role in ("Lecturer", "Manager"):
+                key = data.role.lower() + "_code"
+                if key not in profile:
+                    profile[key] = repository.next_staff_code(cursor, data.role)
+                    if profile[key] is None:
+                        raise IdentityError("DUPLICATE_CODE", f"No {data.role} codes left", 409)
             user_id = repository.insert_account(cursor, values, password_hash)
             repository.insert_profile(cursor, user_id, values["role"], values["profile"])
             return repository.read_account(cursor, user_id)

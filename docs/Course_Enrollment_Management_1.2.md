@@ -680,7 +680,7 @@ Response 200:
 }
 ```
 
-Khi tạo Student, mặc định tài khoản Active, bậc học Undergraduate và năm nhập học là năm hiện tại ở Việt Nam. Có thể bỏ qua profile. Nếu thiếu student_code, backend cấp mã SV + năm nhập học + 5 chữ số tăng dần từ 00001 theo năm, dưới khóa trong transaction tạo tài khoản. API vẫn nhận mã tường minh từ client cũ. Lecturer và Manager cần mã hồ sơ tương ứng. Bấm ảnh hoặc tên ở góc phải để xem hồ sơ từ GET /auth/me.
+Khi tạo Student, mặc định tài khoản Active, bậc học Undergraduate và năm nhập học là năm hiện tại ở Việt Nam. Có thể bỏ qua profile. Nếu thiếu student_code, backend cấp mã SV + năm nhập học + 5 chữ số tăng dần từ 00001 theo năm, dưới khóa trong transaction tạo tài khoản. API vẫn nhận mã tường minh từ client cũ. Khi bỏ qua mã, Lecturer nhận GVXXXX, Manager nhận MGRXXXX. Mỗi vai trò có dãy riêng từ 0001 đến 9999, tiếp theo hậu tố số lớn nhất đã có (kể cả MGR003). Cấp mã trong transaction có khóa, hết dãy trả 409 DUPLICATE_CODE. Bấm ảnh hoặc tên ở góc phải để xem hồ sơ từ GET /auth/me.
 
 Response 201: user như login (không có token) và profile gồm `user_id`, `student_code`, `department_id`, `admission_year`. Với Lecturer, profile gồm `lecturer_code`, `department_id`; Manager gồm `manager_code`. Server sinh Users.id, trạng thái Active và password_hash. PATCH chỉ sửa trường được whitelist, không đổi role/id; profile phải khớp role. 409 DUPLICATE_EMAIL hoặc DUPLICATE_CODE nếu trùng.
 
