@@ -64,30 +64,50 @@ export async function accountForm(root, id, signal, back) {
   const role = roles.find(value => value.toLowerCase() === account?.role.toLowerCase()) ?? "Student";
   accountGrid.append(
     field("full_name", "Full name", { value: account?.full_name, required: true, maxLength: 150 }),
-    field("email", "Email", { type: "email", value: account?.email, required: true, disabled: !!id }),
     field("role", "Role", { options: roles, value: role, disabled: !!id }),
     field("status", "Account status", { options: statuses, value: account?.status ?? "Active" }),
     field("dob", "Date of birth", { type: "date", min: "1930-01-01", value: account?.dob }),
     field("gender", "Gender", { options: ["", "Male", "Female", "Other"], value: account?.gender }),
   );
-  if (!id) accountGrid.append(field("password", "Password (8–128 characters)", {
+  const fullName = accountGrid.firstElementChild;
+  const email = field("email", "Email", { type: "email", value: account?.email, required: true, disabled: !!id });
+  const password = field("password", "Password (8–128 characters)", {
     type: "password", required: true, minLength: 8, maxLength: 128, autocomplete: "new-password",
-  }));
+  });
+  const personalEmail = field("personal_email", "Email to send", {
+    type: "email", required: true, maxLength: 254, autocomplete: "off",
+    // The API needs a full domain. Browsers alone accept name@host.
+    pattern: "[^@\\s]+@[^@\\s]+\\.[^@\\s]+", title: "Enter a full email address, such as name@example.com",
+  });
+  const deliveryHint = element("p", "hint mt-3 mb-0",
+    "Use the person's own email in “Email to send”. The system creates the login email and password and sends them there. The address is used once and not saved.");
+  deliveryHint.id = "delivery-hint";
+  personalEmail.querySelector("input").setAttribute("aria-describedby", deliveryHint.id);
   const actions = element("div", "actions");
   actions.append(button(id ? "Save changes" : "Create account", null, true), button("Back", () => back()));
   form.append(accountGrid, element("h2", "h4 mt-4 mb-3", "Profile"), profileGrid, actions, message);
   root.replaceChildren(form);
 
   const year = Number(new Intl.DateTimeFormat("en", { year: "numeric", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()));
-  function showProfile() {
+  function showRoleFields() {
     const selected = form.elements.role.value;
+    // Detached fields are neither validated nor included in FormData.
+    for (const node of [email, password, personalEmail, deliveryHint]) node.remove();
+    if (id || selected === "Manager") fullName.after(email);
+    else {
+      fullName.after(personalEmail);
+      accountGrid.after(deliveryHint);
+    }
+    if (!id && selected === "Manager") accountGrid.append(password);
     const key = selected.toLowerCase() + "_code";
     profileGrid.replaceChildren();
     if (id) {
       profileGrid.append(field(key, selected + " code", { required: true, maxLength: 20, value: profile[key] }));
     }
     if (selected !== "Manager") {
-      const item = field("department_id", "Department", { options: [""] });
+      const item = field("department_id", "Department", {
+        options: [""], required: !id && selected === "Lecturer",
+      });
       const select = item.querySelector("select");
       for (const d of departments) select.add(new Option(d.name, d.id));
       select.value = profile.department_id ?? "";
@@ -104,8 +124,8 @@ export async function accountForm(root, id, signal, back) {
         (selected === "Student" ? " using the admission year." : ".")));
     }
   }
-  showProfile();
-  form.elements.role.addEventListener("change", showProfile);
+  showRoleFields();
+  form.elements.role.addEventListener("change", showRoleFields);
   submitOnce(form, async () => {
     const values = Object.fromEntries(new FormData(form));
     const body = {};
@@ -121,7 +141,9 @@ export async function accountForm(root, id, signal, back) {
       if (id ? value !== (profile[key] ?? null) : value !== null) changes[key] = value;
     }
     if (Object.keys(changes).length) body.profile = changes;
-    if (!id) Object.assign(body, { email: values.email, password: values.password, role: values.role });
+    if (!id) Object.assign(body, { role: values.role }, values.role === "Manager"
+      ? { email: values.email, password: values.password }
+      : { personal_email: values.personal_email });
     if (!Object.keys(body).length) {
       message.replaceChildren(notice("No changes to save."));
       return;
@@ -129,7 +151,8 @@ export async function accountForm(root, id, signal, back) {
     message.replaceChildren(notice("Saving account…"));
     try {
       const saved = await api(id ? "/manager/users/" + id : "/manager/users", { method: id ? "PATCH" : "POST", body, signal });
-      if (!signal.aborted) back(["Saved account", saved.full_name, saved.profile?.[saved.role.toLowerCase() + "_code"]].filter(Boolean).join(" · "));
+      if (!signal.aborted) back([id ? "Saved account" : "Tạo tài khoản thành công", saved.full_name,
+        saved.profile?.[saved.role.toLowerCase() + "_code"], !id && "Email đăng nhập: " + saved.email].filter(Boolean).join(" · "));
     } catch (error) {
       if (!signal.aborted) message.replaceChildren(notice(error.message, true));
     }
