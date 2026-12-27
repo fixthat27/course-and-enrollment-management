@@ -329,7 +329,7 @@ def test_pagination_sql_filters_before_applying_page():
         assert "cr.student_id = ?" in statement and "o.term_id = ?" in statement
     assert count_params == [101, 3]
     assert params == [101, 3, 20, 5]
-    assert "ORDER BY cr.id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY" in page
+    assert "ORDER BY d.name, c.course_code, cr.id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY" in page
     assert "cr.selected_at AS course_selected_at" in page
     assert "p.course_selected_at" in page
     assert "e.course_request_id = p.course_request_id AND e.class_request_id = xr.id" in page

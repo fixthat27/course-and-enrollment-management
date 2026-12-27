@@ -5,6 +5,7 @@ from .schemas import (
     CourseLecturer, LecturerCourseParticipationCreate, LecturerCourseParticipationResponse,
     LecturerSelection, ParticipationResponse,
 )
+from app.shared.types import ListSort
 from app.shared.http import MANAGER, Page, Paging, RecordId, catalog_router, require_found
 
 
@@ -46,8 +47,8 @@ manager_router = catalog_router("/manager/courses/{course_id}/lecturers", "Lectu
 
 
 @manager_router.get("", response_model=Page[CourseLecturer])
-def course_lecturers(course_id: RecordId, page: Paging):
-    return require_found(service.list_for_course(course_id, *page), "Course")
+def course_lecturers(course_id: RecordId, page: Paging, sort: ListSort = "department"):
+    return require_found(service.list_for_course(course_id, *page, sort), "Course")
 
 
 @manager_router.post("", response_model=ParticipationResponse, status_code=201)

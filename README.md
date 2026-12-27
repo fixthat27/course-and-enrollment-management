@@ -217,7 +217,7 @@ Errors use `{"error":{"code":"CAPACITY_TOO_SMALL","message":"…","details":{}}}
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/courses` | List courses in ID order. Combine `course_code`, `course_title`, `department_name` (literal substrings). |
+| GET | `/api/v1/courses` | List courses by department by default. Combine `course_code`, `course_title`, `department_name` (literal substrings). |
 | GET | `/api/v1/courses/{course_id}` | Get a course by ID |
 | POST | `/api/v1/courses` | Create a new course |
 | PATCH | `/api/v1/courses/{course_id}` | Partially update a course |
@@ -236,7 +236,7 @@ The courses router also serves the following resources under `/api/v1/courses`.
 
 POST an offering with `{"course_id": 1, "term_id": 2}`. Status defaults to `Open`. PATCH accepts any supplied subset of `course_id`, `term_id` and `status`. List, detail, POST and PATCH return the same fields per offering: `id`, `course_id`, `term_id`, `department_id`, `academic_year`, `semester`, `course_code`, `course_name`, `description`, `credits`, `department_name`, `course_status`, `term`, `is_current`, `status` and `class_count`. The `term` field combines the academic year and semester. The count includes closed classes and is zero for an empty offering.
 
-Use GET /api/v1/courses/{course_id}/lecturers for eligible public contacts. The exact lecturer-name search filter has been removed. The legacy write payloads below retain their lecturer field. For Students, GET /courses/offerings returns Active/Open rows in the current term, prioritizing the signed-in student's department, then course name and ID. Manager lists support q on courses, classes and offerings. Classes sort by department, class code and ID. Term lists take sort=academic_year or sort=semester, term and is_current. See [§6.9](docs/Course_Enrollment_Management_1.2.md#69-contract-màn-hình-đọc-dữ-liệu-và-báo-cáo).
+Use GET /api/v1/courses/{course_id}/lecturers for eligible public contacts. The exact lecturer-name search filter has been removed. The legacy write payloads below retain their lecturer field. For Students, GET /courses/offerings returns Active/Open rows in the current term, prioritizing the signed-in student's department in department mode. Manager lists support q on courses, classes and offerings. Catalog, offerings, Manager classes, users, course lecturers, requests and history accept `sort=department` (default), `name` or `code`. Ordering is ascending before pagination, with ID as the final tie-breaker. Classes use course title or class code. Requests use course title or course code. History sorts within each term, newest terms first. Term lists take sort=academic_year or sort=semester, term and is_current. See [§6.9](docs/Course_Enrollment_Management_1.2.md#69-contract-màn-hình-đọc-dữ-liệu-và-báo-cáo).
 
 To register several courses for one lecturer, POST their full name in `lecturer` and two parallel arrays, `course_id` (string IDs) and `course_name` (matching catalog titles). Each pair creates one row in `dbo.LecturersCourseParticipations`. The command requires one identifiable active lecturer and rolls back the entire batch on a conflict. The response lists the submitted courses in order and returns the first pair's ID. GET, PATCH and DELETE by participation ID each address one pair. A class assignment protects its lecturer-course pair from replacement or deletion.
 

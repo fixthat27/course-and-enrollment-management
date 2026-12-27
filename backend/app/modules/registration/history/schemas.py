@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from app.modules.registration.schemas import PageQuery, PageResponse, SearchText
-from app.shared.types import EnrollmentStatus, QueryId, UtcDateTime
+from app.shared.types import ListSort, EnrollmentStatus, QueryId, UtcDateTime
 
 
 LetterGrade = Literal["A+", "A", "B+", "B", "C+", "C", "D+", "D", "F"]
@@ -16,6 +16,7 @@ Score = Annotated[Decimal, Field(ge=0, le=10, decimal_places=2)]
 class HistoryFilterQuery(PageQuery):
     """Literal text and exact grade filters for the authenticated student's previous terms."""
 
+    sort: ListSort = "department"
     term_id: QueryId | None = None
     term: SearchText | None = Field(default=None, description="Part of the term code, e.g. 20252")
     course_code: SearchText | None = None

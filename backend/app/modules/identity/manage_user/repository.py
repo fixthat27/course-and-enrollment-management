@@ -88,7 +88,7 @@ def get_all_users(filters=None):
         filters: Optional role, status, department, text and page bounds.
 
     Returns:
-        Items in ascending user ID order, total matching count, limit and offset.
+        Items in the requested order, total matching count, limit and offset.
     """
     from app.modules.identity.manage_user.schemas import UserFilterQuery
     filters = filters or UserFilterQuery()
@@ -111,7 +111,13 @@ def get_all_users(filters=None):
     source = """ FROM dbo.Users u
         LEFT JOIN dbo.Students s ON s.id = u.id AND u.role = 'Student'
         LEFT JOIN dbo.Lecturers l ON l.id = u.id AND u.role = 'Lecturer'
-        LEFT JOIN dbo.Managers m ON m.id = u.id AND u.role = 'Manager' """
+        LEFT JOIN dbo.Managers m ON m.id = u.id AND u.role = 'Manager'
+        LEFT JOIN dbo.Departments d ON d.id = COALESCE(s.department_id, l.department_id) """
+    order = {
+        "department": "CASE WHEN d.name IS NULL THEN 1 ELSE 0 END, d.name, u.full_name, u.id",
+        "name": "u.full_name, u.id",
+        "code": "profile_code, u.id",
+    }[filters.sort]
     if where:
         source += " WHERE " + " AND ".join(where)
     with closing(get_connection()) as connection, closing(connection.cursor()) as cursor:
@@ -119,7 +125,7 @@ def get_all_users(filters=None):
         total = cursor.fetchone()[0]
         cursor.execute(f"SELECT {USER_COLUMNS}, COALESCE(s.student_code, l.lecturer_code, m.manager_code) AS profile_code,"
                        " COALESCE(s.department_id, l.department_id) AS department_id" + source
-                       + " ORDER BY u.id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                       + f" ORDER BY {order} OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
                        *params, filters.offset, filters.limit)
         items = fetch_all_dicts(cursor)
     return {"items": items, "total": total, "limit": filters.limit, "offset": filters.offset}

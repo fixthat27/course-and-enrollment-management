@@ -1,5 +1,5 @@
 import { api, choices } from "./api.js";
-import { button, card, count, courseLabel, disclosure, element, field, meeting, notice, submitOnce, table, termLabel } from "./ui.js";
+import { button, card, count, courseLabel, disclosure, element, field, listSort, meeting, notice, submitOnce, table, termLabel } from "./ui.js";
 
 const grades = [["Progress", "progress_score"], ["Final", "final_score"], ["Letter grade", "letter_grade"]];
 const scoreOptions = { type: "number", min: 0, max: 10, step: 0.01 };
@@ -10,7 +10,7 @@ export function historyView(root, signal) {
   form.append(field("course_code", "Course code"), field("course_title", "Course name"), field("term", "Term code"),
     field("progress_score", "Progress score", scoreOptions), field("final_score", "Final score", scoreOptions),
     field("letter_grade", "Letter grade", { options: ["", "A+", "A", "B+", "B", "C+", "C", "D+", "D", "F"] }),
-    button("Search", null, true));
+    field(...listSort), button("Search", null, true));
   root.append(form, results);
   let revision = 0;
   async function search() {
@@ -36,6 +36,7 @@ export function historyView(root, signal) {
       }
     } catch (error) { if (!signal.aborted && version === revision) results.replaceChildren(notice(error.message, true)); }
   }
+  form.elements.sort.addEventListener("change", search);
   submitOnce(form, search);
   search();
 }
@@ -91,14 +92,14 @@ function gradeForm(row, signal, saved) {
 export function lecturerView(root, signal, current) {
   const form = element("form", "filters panel");
   const results = element("div");
-  form.append(field("q", "Class, course or term"), button("Search", null, true));
+  form.append(field("q", "Class, course or term"), field(...listSort), button("Search", null, true));
   root.append(form, results);
   let revision = 0;
   async function load() {
     const version = ++revision;
     results.replaceChildren(notice("Loading assigned classes…"));
     try {
-      const rows = await choices("/lecturer/classes", signal, { is_current: current, q: form.elements.q.value });
+      const rows = await choices("/lecturer/classes", signal, { is_current: current, ...Object.fromEntries(new FormData(form)) });
       if (version !== revision) return;
       results.replaceChildren();
       if (!rows.length) results.append(notice("No matching assignments."));
@@ -136,6 +137,7 @@ export function lecturerView(root, signal, current) {
       }
     } catch (error) { if (!signal.aborted && version === revision) results.replaceChildren(notice(error.message, true)); }
   }
+  form.elements.sort.addEventListener("change", load);
   submitOnce(form, load);
   load();
 }

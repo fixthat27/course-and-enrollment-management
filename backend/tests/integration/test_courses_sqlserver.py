@@ -296,9 +296,9 @@ def test_get_offerings_combines_case_insensitive_like_filters(db):
     """).fetchval()
     client = authorized_client()
     cases = [
-        ({"course_code": "t30"}, [1, 2, other_offering]),
-        ({"course_title": "Ữ LIỆ"}, [1, 2, other_offering]),
-        ({"department_name": "ÔNG NGHỆ", "course_code": "IT"}, [1, 2, 3, other_offering]),
+        ({"course_code": "t30"}, [1, other_offering, 2]),
+        ({"course_title": "Ữ LIỆ"}, [1, other_offering, 2]),
+        ({"department_name": "ÔNG NGHỆ", "course_code": "IT"}, [1, other_offering, 2, 3]),
         ({"term": "025", "course_code": "IT"}, [other_offering]),
         ({"course_code": "301", "course_title": "SỞ", "department_name": "Thông", "term": "261"}, [1]),
         ({"course_code": "t30", "department_name": "Điện"}, []),
@@ -802,3 +802,46 @@ def test_staff_code_continues_seed_and_stops_at_limit(db, role, expected):
     assert client.post(MANAGER + "/users", json=dict(payload, email="last@example.org", profile=last)).status_code == 201
     check_error(client.post(MANAGER + "/users", json=dict(payload, email="extra@example.org")), 409, "DUPLICATE_CODE")
     assert not db.cursor().execute("SELECT id FROM dbo.Users WHERE email = ?", "extra@example.org").fetchone()
+
+
+@pytest.mark.parametrize("resource,name,code", [
+    ("courses", "c.title, c.id", "c.course_code, c.id"),
+    ("offerings", "c.title, o.id", "c.course_code, o.id"),
+    ("classes", "c.title, cl.class_code, cl.id", "cl.class_code, cl.id"),
+])
+def test_list_sort_before_pagination(db, resource, name, code):
+    client = authorized_client()
+    source = {
+        "courses": "SELECT c.id FROM dbo.Courses c",
+        "offerings": "SELECT o.id FROM dbo.CourseOfferings o JOIN dbo.Courses c ON c.id=o.course_id",
+        "classes": """SELECT cl.id FROM dbo.CourseClasses cl JOIN dbo.CourseOfferings o ON o.id=cl.offering_id
+                      JOIN dbo.Courses c ON c.id=o.course_id""",
+    }[resource]
+    for sort, order in [("department", "d.name, " + code), ("name", name), ("code", code)]:
+        sql = source + " JOIN dbo.Departments d ON d.id=c.department_id ORDER BY " + order
+        expected = [row[0] for row in db.cursor().execute(sql)]
+        params = {} if sort == "department" else {"sort": sort}
+        response = client.get(MANAGER + "/" + resource, params=dict(params, limit=4, offset=3))
+        assert response.status_code == 200, response.text
+        assert [row["id"] for row in response.json()["items"]] == expected[3:7]
+        if resource != "classes":
+            path = BASE if resource == "courses" else BASE + "/offerings"
+            assert [row["id"] for row in client.get(path, params=params).json()] == expected
+
+
+def test_account_and_lecturer_sort(db):
+    client = authorized_client()
+    for sort in ("department", "name", "code"):
+        rows = client.get(MANAGER + "/users", params={"sort": sort, "limit": 100}).json()["items"]
+        assert len(rows) == 46
+        if sort == "department":
+            assert rows[-1]["department_id"] is None
+        elif sort == "name":
+            # Use SQL Server's collation for Vietnamese names.
+            expected = db.cursor().execute("SELECT id FROM dbo.Users ORDER BY full_name, id")
+            assert [r["id"] for r in rows] == [row[0] for row in expected]
+        else:
+            assert [r["profile_code"] for r in rows] == sorted(r["profile_code"] for r in rows)
+        for root in (BASE, MANAGER + "/courses"):
+            response = client.get(root + "/4/lecturers", params={"sort": sort})
+            assert response.status_code == 200 and response.json()["total"] >= 2

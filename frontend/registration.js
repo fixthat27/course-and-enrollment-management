@@ -1,5 +1,5 @@
 import { api, choices } from "./api.js";
-import { badge, button, card, count, courseLabel, displayTime, element, field, meeting, notice, submitOnce, table, termLabel, weekdays } from "./ui.js";
+import { badge, button, card, count, courseLabel, displayTime, element, field, listSort, meeting, notice, submitOnce, table, termLabel, weekdays } from "./ui.js";
 import { screens } from "./views.js";
 
 const courses = "/student/course-requests";
@@ -13,7 +13,7 @@ export async function registrationView(root, key, signal) {
   root.append(info, feedback, body);
   let term, expiry, courseRefresh, busy = false;
   // Kept across reloads, so a selection does not reset the user's search.
-  let offeringQuery = {}, requestSearch = "", requestStatus = "";
+  let requestSort = "department", offeringQuery = {}, requestSearch = "", requestStatus = "";
   let queue = Promise.resolve();
   const load = () => queue = queue.then(refresh);
   const phase = key === "classes" ? "class" : "course";
@@ -77,10 +77,13 @@ export async function registrationView(root, key, signal) {
     const display = items => result.replaceChildren(table([...screens.offerings.columns, ["Registration", row =>
       selected.has(row.id) ? "Requested" : action("Select", courses, "POST", { offering_id: row.id }, "Course selected."),
     ]], items));
+    filters.elements.sort.addEventListener("change", () => filters.requestSubmit());
     submitOnce(filters, async () => {
       offeringQuery = Object.fromEntries(new FormData(filters));
+      filters.inert = true;
       try { display(await api("/courses/offerings", { query: offeringQuery, signal })); }
       catch (error) { if (!signal.aborted) result.replaceChildren(notice(error.message, true)); }
+      finally { filters.inert = false; }
     });
     body.append(filters, result);
     display(catalog);
@@ -250,13 +253,22 @@ export async function registrationView(root, key, signal) {
         return;
       }
       showWindow();
-      const query = { term_id: term.id, limit: 100 };
+      const query = { term_id: term.id, limit: 100, sort: requestSort };
       const first = await api(courses, { signal, query });
       const rows = [...first.items];
       while (rows.length < first.total) {
         const next = await api(courses, { signal, query: { ...query, offset: rows.length } });
         if (!next.items.length) break;
         rows.push(...next.items);
+      }
+      if (key !== "offerings" && rows.length) {
+        const order = field(...listSort);
+        const select = order.querySelector("select");
+        select.value = requestSort;
+        select.addEventListener("change", () => { requestSort = select.value; load(); });
+        const tools = element("div", "filters panel");
+        tools.append(order);
+        body.append(tools);
       }
       if (key === "offerings") await courseList(rows);
       else if (key === "courses") await courseRequests(rows, first.term_credits);
@@ -273,6 +285,12 @@ export async function registrationView(root, key, signal) {
         }
         const groups = await Promise.all(locked.map(row =>
           choices("/offerings/" + row.offering_id + "/classes", signal)));
+        // Each group belongs to one course. Keep timetable order for department ties.
+        if (requestSort !== "department") {
+          const field = requestSort === "name" ? "lecturer_name" : "class_code";
+          const collator = new Intl.Collator("vi");
+          for (const items of groups) items.sort((a, b) => collator.compare(a[field], b[field]));
+        }
         const occupied = locked.map((row, i) => row.enrollment_status !== "Dropped" &&
           groups[i].find(item => item.id === row.class_id)).filter(Boolean);
         locked.forEach((row, i) => classBox(row, groups[i], occupied));

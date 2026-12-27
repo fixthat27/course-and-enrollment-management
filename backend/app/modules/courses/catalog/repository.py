@@ -3,7 +3,7 @@
 from ..utils import literal_pattern, search_rows
 from app.shared.database.rows import fetch_one_dict
 from app.shared.database.transaction import transaction_cursor
-from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
+from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, list_order, update_row
 
 
 _COURSE_FIELDS = ("course_code", "title", "description", "credits", "department_id", "status")
@@ -29,7 +29,7 @@ def get_all_courses(
     course_code: str | None = None,
     course_title: str | None = None,
     department_name: str | None = None,
-    *, active_only=False, q=None, department_id=None,
+    *, active_only=False, q=None, department_id=None, sort="department",
 ) -> list[dict]:
     """Search code, title and department with LIKE.
 
@@ -42,7 +42,7 @@ def get_all_courses(
         department_id: Optional exact department.
 
     Returns:
-        Matching catalog rows ordered by course ID.
+        Matching catalog rows in the requested order.
     """
     conditions = ["c.status = 'Active'"] if active_only else []
     params = []
@@ -61,7 +61,7 @@ def get_all_courses(
             conditions.append(f"LOWER({column}) LIKE LOWER(?)")
             params.append(literal_pattern(value))
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
-    return fetch_all(_COURSE_SELECT + where + " ORDER BY c.id", *params)
+    return fetch_all(_COURSE_SELECT + where + " ORDER BY " + list_order("catalog", sort), *params)
 
 
 def get_courses_by_status(status: str) -> list[dict]:
@@ -174,7 +174,7 @@ def delete_course(course_id: int) -> bool:
     return delete_row("Courses", course_id)
 
 
-def list_page(limit, offset, q, inactive_only):
+def list_page(limit, offset, q, inactive_only, sort="department"):
     """Read the Manager catalog.
 
     Args:
@@ -183,16 +183,16 @@ def list_page(limit, offset, q, inactive_only):
         q: Literal code, title or department.
         inactive_only: Restrict to the archive.
     Returns:
-        Page ordered by ID.
+        Page in the requested order.
     """
     conditions = []
     if inactive_only is not None:
         conditions.append("c.status = 'Inactive'" if inactive_only else "c.status = 'Active'")
     query, params = search_rows(_COURSE_SELECT, ["c.course_code", "c.title", "d.name"], q, conditions)
-    return fetch_page(query, limit, offset, *params)
+    return fetch_page(query, limit, offset, *params, sort="catalog_" + sort)
 
 
-def eligible_lecturers(course_id, limit, offset):
+def eligible_lecturers(course_id, limit, offset, sort="department"):
     """Read Q05 contacts through the eligibility function.
 
     Args:
@@ -200,6 +200,6 @@ def eligible_lecturers(course_id, limit, offset):
         limit: Page size.
         offset: Number to skip.
     Returns:
-        Page ordered by name then ID.
+        Page in the requested order.
     """
-    return fetch_page("SELECT * FROM dbo.fn_GetEligibleLecturers(?)", limit, offset, course_id, sort="full_name")
+    return fetch_page("SELECT * FROM dbo.fn_GetEligibleLecturers(?)", limit, offset, course_id, sort="lecturer_" + sort)

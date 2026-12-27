@@ -15,6 +15,9 @@ QueryId = Annotated[int, Field(gt=0, le=MAX_SQL_INT)]
 BodyId = Annotated[int, Field(strict=True, gt=0, le=MAX_SQL_INT)]
 
 
+ListSort = Literal["department", "name", "code"]
+
+
 EnrollmentStatus = Literal["Verified", "Studying", "Completed", "Dropped"]
 
 

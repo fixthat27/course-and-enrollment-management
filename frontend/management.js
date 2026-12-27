@@ -1,5 +1,5 @@
 import { api, choices } from "./api.js";
-import { accountBadge, button, element, field, notice, submitOnce, table, localTime, utcTime, weekdays, meeting } from "./ui.js";
+import { accountBadge, button, element, field, listSort, notice, submitOnce, table, localTime, utcTime, weekdays, meeting } from "./ui.js";
 
 // HUST decision 80/QĐ-ĐHBK-ĐT. Only consecutive periods in one shift.
 const shifts = [
@@ -75,10 +75,10 @@ const lecturerLabel = row => row.full_name + " · " + (row.lecturer_code ?? row.
 const courseLabel = row => row.course_code + " · " + (row.title ?? row.course_name);
 const termLabel = row => row.academic_year + " · Semester " + row.semester;
 
-async function participation(root, course, signal, back) {
+async function participation(root, course, signal, back, sort = "department") {
   const path = "/manager/courses/" + course.id + "/lecturers";
-  const participants = await choices(path, signal);
-  const lecturers = await choices("/manager/users", signal, { role: "Lecturer", status: "Active" });
+  const participants = await choices(path, signal, { sort });
+  const lecturers = await choices("/manager/users", signal, { role: "Lecturer", status: "Active", sort });
   const form = element("form", "filters panel");
   const list = field("lecturer_id", "Active lecturer", { options: [], required: true });
   const eligible = lecturers.filter(l => !participants.some(p => p.lecturer_id === l.id));
@@ -86,13 +86,24 @@ async function participation(root, course, signal, back) {
   const feedback = element("div");
   const save = button("Add lecturer", null, true);
   save.disabled = !eligible.length;
-  form.append(list, save, button("Back", () => back()));
+  const order = field(...listSort);
+  const select = order.querySelector("select");
+  select.value = sort;
+  select.addEventListener("change", async () => {
+    root.inert = true;
+    try { await participation(root, course, signal, back, select.value); }
+    catch (error) {
+      select.value = sort;
+      if (!signal.aborted) feedback.replaceChildren(notice(error.message, true));
+    } finally { root.inert = false; }
+  });
+  form.append(list, save, order, button("Back", () => back()));
   async function change(method, id) {
     root.inert = true;
     try {
       const adding = method === "POST";
       await api(adding ? path : path + "/" + id, { method, signal, body: adding ? { lecturer_id: id } : undefined });
-      if (!signal.aborted) await participation(root, course, signal, back);
+      if (!signal.aborted) await participation(root, course, signal, back, sort);
     } catch (error) {
       if (!signal.aborted) feedback.replaceChildren(notice(error.message, true));
     } finally { root.inert = false; }

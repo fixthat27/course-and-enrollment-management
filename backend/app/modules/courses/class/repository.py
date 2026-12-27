@@ -190,7 +190,7 @@ def delete_course_class(class_id: int) -> bool:
     return delete_row("CourseClasses", class_id)
 
 
-def list_page(limit, offset, q, archive, is_current):
+def list_page(limit, offset, q, archive, is_current, sort="department"):
     """Read the Manager list with optional literal and archive filters.
 
     Args:
@@ -200,7 +200,7 @@ def list_page(limit, offset, q, archive, is_current):
         archive: Past or unavailable records, their complement, or all when omitted.
         is_current: Optional term scope.
     Returns:
-        Stable page ordered by department_name with a total.
+        Stable page in the requested order with a total.
     """
     conditions = []
     if archive is not None:
@@ -210,4 +210,4 @@ def list_page(limit, offset, q, archive, is_current):
         conditions.append("t.is_current = 1" if is_current else "t.is_current = 0")
     columns = ["cl.class_code", "cl.room", "u.full_name", "c.course_code", "c.title", "d.name", "CONCAT(t.academic_year, t.semester)"]
     query, params = search_rows(_CLASS_SELECT, columns, q, conditions)
-    return fetch_page(query, limit, offset, *params, sort="department_name")
+    return fetch_page(query, limit, offset, *params, sort="class_" + sort)

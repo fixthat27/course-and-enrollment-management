@@ -67,10 +67,10 @@ def delete_lecturer_course_participation(participation_id: int) -> bool:
         return True
 
 
-def list_for_course(course_id, limit, offset):
+def list_for_course(course_id, limit, offset, sort="department"):
     if catalog.get_course_by_id(course_id) is None:
         return None
-    return repository.course_lecturers(course_id, limit, offset)
+    return repository.course_lecturers(course_id, limit, offset, sort)
 
 
 @retry_deadlocks

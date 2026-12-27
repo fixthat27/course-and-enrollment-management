@@ -9,12 +9,12 @@ def list_courses(
     course_code: str | None = None,
     course_title: str | None = None,
     department_name: str | None = None,
-    *, active_only=False, q=None, department_id=None,
+    *, active_only=False, q=None, department_id=None, sort="department",
 ) -> list[dict]:
     """Find courses by text or department, including courses with no classes."""
     return repository.get_all_courses(
         course_code, course_title, department_name,
-        active_only=active_only, q=q, department_id=department_id,
+        active_only=active_only, q=q, department_id=department_id, sort=sort,
     )
 
 
@@ -65,12 +65,12 @@ def delete_course(course_id: int) -> bool:
         return repository.delete_course(course_id)
 
 
-def list_page(limit, offset, q=None, inactive_only=None):
-    return repository.list_page(limit, offset, q, inactive_only)
+def list_page(limit, offset, q=None, inactive_only=None, sort="department"):
+    return repository.list_page(limit, offset, q, inactive_only, sort)
 
 
-def eligible_lecturers(course_id, user, limit, offset):
+def eligible_lecturers(course_id, user, limit, offset, sort="department"):
     course = get_course(course_id)
     if not course or (course["status"] != "Active" and user["role"].casefold() != "manager"):
         return None
-    return repository.eligible_lecturers(course_id, limit, offset)
+    return repository.eligible_lecturers(course_id, limit, offset, sort)

@@ -612,31 +612,31 @@ Các path trong bảng tương đối so với `/api/v1`. Core là phạm vi dem
 | POST | /auth/login | Public | email, password → token, user | BR-01–02 |
 | GET | /auth/me | All | → user + profile | BR-01 |
 | GET | /departments | All | → danh sách khoa | Danh mục |
-| GET | /courses | All | q, department_id → catalog | Q02 |
-| GET | /courses/{course_id}/lecturers | All | → liên hệ công khai của giảng viên đủ điều kiện | Q05 |
+| GET | /courses | All | q, department_id, sort? → catalog | Q02 |
+| GET | /courses/{course_id}/lecturers | All | sort? → liên hệ công khai của giảng viên đủ điều kiện | Q05 |
 | GET | /lecturers | All | q? → giảng viên và môn phụ trách | Thịnh, chờ tích hợp |
 | GET | /terms | All | term?, is_current?, sort? → học kỳ và cửa sổ UTC | Danh mục |
-| GET | /courses/offerings | All | course_code?, course_title?, department_name?, term? → danh sách offering | Q03 |
+| GET | /courses/offerings | All | course_code?, course_title?, department_name?, term?, sort? → danh sách offering | Q03 |
 | GET | /offerings/{offering_id}/classes | All | → lớp, lịch, giảng viên, chỗ còn | Q04, Q10 |
-| GET | /student/course-requests | Student | term_id → tiến độ đăng ký | Q07 |
+| GET | /student/course-requests | Student | term_id, sort? → tiến độ đăng ký | Q07 |
 | POST | /student/course-requests | Student | offering_id → course request | BR-09 |
 | DELETE | /student/course-requests/{id} | Student | → 204 nếu Selected | BR-10 |
-| GET | /student/class-requests | Student | term_id → lựa chọn lớp | Q07 |
+| GET | /student/class-requests | Student | term_id, sort? → lựa chọn lớp | Q07 |
 | POST | /student/class-requests | Student | course_request_id, class_id → class request | BR-12–13 |
 | PATCH | /student/class-requests/{id} | Student | class_id → class request đã đổi | BR-13 |
 | DELETE | /student/class-requests/{id} | Student | → 204 nếu Selected | BR-13 |
 | GET | /student/enrollments | Student | term_id? → enrollment và điểm | Q17 |
 | GET | /student/schedule | Student | term_id → lịch | Q08 |
-| GET | /student/history | Student | term_id? → lịch sử học tập | Q17 |
+| GET | /student/history | Student | term_id?, sort? → lịch sử học tập | Q17 |
 | GET | /lecturer/courses | Lecturer | → participation của bản thân | BR-05 |
 | GET | /lecturer/classes | Lecturer | is_current, term_id?, q? → lớp được phân công | BR-07, Q22 |
 | GET | /lecturer/classes/{id}/students | Lecturer | → roster và điểm | Q09 |
 | PATCH | /lecturer/enrollments/{id}/grade | Lecturer | các trường điểm → enrollment | BR-18–19 |
 | POST | /lecturer/enrollments/{id}/complete | Lecturer | → Completed | BR-19 |
-| GET | /manager/users | Manager | role?, q?, status? → tài khoản | Q01 |
+| GET | /manager/users | Manager | role?, q?, status?, sort? → tài khoản | Q01 |
 | POST | /manager/users | Manager | thông tin account + profile → user | BR-01–02 |
 | PATCH | /manager/users/{id} | Manager | thông tin cá nhân/status/profile → user | BR-01–02 |
-| GET | /manager/courses/{id}/lecturers | Manager | → danh sách participation và eligibility | Q05 |
+| GET | /manager/courses/{id}/lecturers | Manager | sort? → danh sách participation và eligibility | Q05 |
 | POST | /manager/courses/{id}/lecturers | Manager | lecturer_id → participation | BR-05 |
 | DELETE | /manager/courses/{id}/lecturers/{lecturer_id} | Manager | → 204 | BR-07 |
 | PUT | /manager/classes/{id}/lecturer | Manager | lecturer_id (bắt buộc, không null) → class | BR-06–07 |
@@ -807,9 +807,9 @@ PATCH chỉ cập nhật trường gửi lên; null xóa điểm nháp, bỏ tr�
 
 Các endpoint list dùng envelope ở 6.1. Các field dưới đây là output tối thiểu cho mỗi item; ID và tên được lấy từ JOIN, không phải cột mới trong database.
 
-Các route tương thích `GET /courses` và `GET /courses/offerings` giữ dạng mảng JSON. Catalog sắp theo ID. Không còn bộ lọc exact lecturer_name. Giữ tên giảng viên trong response lịch học và trường lecturer trong payload ghi legacy. Offering của Student lấy từ vw_CurrentCourseOfferings (kỳ hiện tại, Active/Open), ưu tiên khoa của Student đăng nhập, khoa NULL cuối, tiếp theo course_name ASC và id. Lecturer thấy cùng phạm vi theo tên môn và id. Manager tra được tất cả kỳ. Các filter LIKE nhận văn bản literal, escape %, _ và [.
+Các route tương thích `GET /courses` và `GET /courses/offerings` giữ dạng mảng JSON. Không còn bộ lọc exact lecturer_name. Giữ tên giảng viên trong response lịch học và trường lecturer trong payload ghi legacy. Offering của Student lấy từ vw_CurrentCourseOfferings (kỳ hiện tại, Active/Open), ưu tiên khoa của Student đăng nhập khi sort=department. Lecturer thấy cùng phạm vi. Manager tra được tất cả kỳ. Các filter LIKE nhận văn bản literal, escape %, _ và [.
 
-GET /terms và /manager/terms hỗ trợ term, is_current, sort=academic_year (mặc định) hoặc semester, sắp giảm dần theo khóa chính rồi khóa còn lại và id ổn định. GET /manager/courses nhận q, inactive_only. GET /manager/offerings và /manager/classes nhận q, archive, is_current. Lớp sắp theo department_name ASC, class_code, id.
+GET /terms và /manager/terms hỗ trợ term, is_current, sort=academic_year (mặc định) hoặc semester, sắp giảm dần theo khóa chính rồi khóa còn lại và id ổn định. GET /manager/courses nhận q, inactive_only. GET /manager/offerings và /manager/classes nhận q, archive, is_current. Các danh sách học phần, offering, lớp Manager, tài khoản, giảng viên theo học phần, request và lịch sử nhận `sort=department` (mặc định), `name` hoặc `code`. Sắp tăng dần trước khi phân trang, dùng ID làm khóa cuối. Khoa NULL xếp cuối. Với lớp Manager, name là tên học phần và code là mã lớp. Với request và lịch sử, dùng tên hoặc mã học phần. Trong từng nhóm lớp của một học phần, UI giữ thứ tự lịch học mặc định, hoặc xếp theo tên giảng viên hay mã lớp. Lịch sử vẫn nhóm kỳ mới nhất trước. Sắp xếp hiển thị không đổi thứ tự chốt lớp.
 
 Các danh sách Manager dùng archive=true cho Old records, false cho phần còn lại và bỏ qua để xem tất cả. GET /terms và /manager/terms so sánh (academic_year, semester) với kỳ hiện tại, chỉ kỳ nhỏ hơn là cũ. Khi không có kỳ hiện tại, không tự suy diễn kỳ đã qua. Offering và lớp thuộc kỳ cũ hoặc có trạng thái khác Open ở lớp tương ứng hay offering, hoặc có học phần Inactive, thuộc Old records. Kỳ tương lai vẫn hiển thị ở màn hình quản lý. GET /manager/users đưa tài khoản khác Active vào Old records. Với catalog, inactive_only=true lấy Inactive và false lấy Active. Báo cáo theo kỳ và lịch sử Student vẫn truy vấn được dữ liệu cũ theo contract riêng.
 

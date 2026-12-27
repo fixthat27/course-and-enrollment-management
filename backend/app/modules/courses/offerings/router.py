@@ -4,6 +4,7 @@ from fastapi import Query, status
 
 from . import service
 from .schemas import CourseOfferingCreate, CourseOfferingResponse, CourseOfferingUpdate
+from app.shared.types import ListSort
 from app.shared.http import Account, MANAGER, Page, Paging, RecordId, catalog_router, require_found
 
 
@@ -14,6 +15,7 @@ manager_router = catalog_router("/manager/offerings", "Course Offerings", manage
 @router.get("", response_model=list[CourseOfferingResponse])
 def get_offerings(
     user: Account,
+    sort: ListSort = "department",
     course_code: Annotated[str | None, Query(max_length=255)] = None,
     course_title: Annotated[str | None, Query(max_length=255)] = None,
     department_name: Annotated[str | None, Query(max_length=255)] = None,
@@ -21,7 +23,7 @@ def get_offerings(
 ):
     """Search offering details by course, department and term, including closed offerings for Managers."""
     return service.get_offerings(
-        course_code, course_title, department_name, term, open_only=user["role"].casefold() != "manager",
+        course_code, course_title, department_name, term, sort=sort, open_only=user["role"].casefold() != "manager",
         student_id=user["id"] if user["role"].casefold() == "student" else None,
     )
 
@@ -61,5 +63,5 @@ def delete_course_offering(course_offering_id: RecordId):
 
 @manager_router.get("", response_model=Page[CourseOfferingResponse])
 def list_managed_offerings(page: Paging, q: str | None = None, archive: bool | None = None,
-                         is_current: bool | None = None):
-    return service.list_page(*page, q, archive, is_current)
+                         is_current: bool | None = None, sort: ListSort = "department"):
+    return service.list_page(*page, q, archive, is_current, sort)
