@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -6,6 +7,7 @@ from app.shared.types import BodyId
 from app.shared.schemas import CourseCode, CourseStatus, PatchModel, Title
 
 
+Weight = Annotated[Decimal, Field(ge=0, le=1, max_digits=3, decimal_places=2)]
 Description = Annotated[str, Field(max_length=500)]
 Credits = Annotated[int, Field(strict=True, ge=0, le=5)]
 
@@ -20,6 +22,8 @@ class CourseBase(BaseModel):
     department_id: BodyId
     description: Description | None = None
     credits: Credits
+    progress_weight: Weight
+    final_weight: Weight
     status: CourseStatus = "Active"
 
 
@@ -28,7 +32,7 @@ class CourseCreate(CourseBase):
 
 
 class CourseUpdate(PatchModel):
-    """Request to update selected fields of a catalog entry."""
+    """Update catalog fields. Supplied weights must equal the original values."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     nullable_fields = frozenset({"description"})
@@ -38,6 +42,8 @@ class CourseUpdate(PatchModel):
     department_id: BodyId | None = None
     description: Description | None = None
     credits: Credits | None = None
+    progress_weight: Weight | None = None
+    final_weight: Weight | None = None
     status: CourseStatus | None = None
 
 
@@ -53,6 +59,8 @@ class CourseResponse(BaseModel):
     department_name: str
     description: str | None = None
     credits: int
+    progress_weight: float
+    final_weight: float
     status: str
 
 
@@ -72,3 +80,13 @@ class ManagerCourseResponse(CourseResponse):
     """Manager catalog item with the HTTP credit field."""
 
     credits: int = Field(serialization_alias="credit")
+    weights_locked: bool
+
+
+class PublicLecturer(BaseModel):
+    """Public contact for an eligible course lecturer."""
+
+    lecturer_code: str
+    full_name: str
+    email: str
+    department_name: str | None

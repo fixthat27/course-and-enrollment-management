@@ -1,12 +1,13 @@
 """SQL Server queries for courses catalog."""
 
+from ..utils import literal_pattern, search_rows
 from app.shared.database.rows import fetch_one_dict
 from app.shared.database.transaction import transaction_cursor
 from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
 
 
 _COURSE_FIELDS = ("course_code", "title", "description", "credits", "department_id", "status")
-_COURSE_SELECT = """
+_COURSE_SQL = """
     SELECT
         c.id,
         c.course_code,
@@ -15,26 +16,27 @@ _COURSE_SELECT = """
         d.name AS department_name,
         c.description,
         c.credits,
-        c.status
-    FROM dbo.Courses AS c
+        c.status, c.progress_weight, c.final_weight,
+        CAST(1 AS bit) AS weights_locked
+    FROM dbo.Courses AS c {course_lock}
         JOIN dbo.Departments AS d ON c.department_id = d.id
     """
+_COURSE_SELECT = _COURSE_SQL.format(course_lock="")
+_LOCKED_COURSE = _COURSE_SQL.format(course_lock="WITH (UPDLOCK, HOLDLOCK)")
 
 
 def get_all_courses(
     course_code: str | None = None,
     course_title: str | None = None,
     department_name: str | None = None,
-    lecturer_name: str | None = None,
     *, active_only=False, q=None, department_id=None,
 ) -> list[dict]:
-    """Search code, title and department with LIKE and apply the optional participation predicate.
+    """Search code, title and department with LIKE.
 
     Args:
         course_code: Optional course code LIKE pattern fragment.
         course_title: Optional title LIKE pattern fragment.
         department_name: Optional department name LIKE pattern fragment.
-        lecturer_name: Exact lecturer name.
         active_only: Hide inactive courses during registration.
         q: Course code or title fragment.
         department_id: Optional exact department.
@@ -46,7 +48,7 @@ def get_all_courses(
     params = []
     if q:
         conditions.append("(LOWER(c.course_code) LIKE LOWER(?) OR LOWER(c.title) LIKE LOWER(?))")
-        params.extend([f"%{q}%", f"%{q}%"])
+        params.extend([literal_pattern(q), literal_pattern(q)])
     if department_id is not None:
         conditions.append("c.department_id = ?")
         params.append(department_id)
@@ -57,20 +59,7 @@ def get_all_courses(
     ):
         if value is not None:
             conditions.append(f"LOWER({column}) LIKE LOWER(?)")
-            params.append(f"%{value}%")
-    if lecturer_name is not None:
-        conditions.append("""
-            EXISTS (
-                SELECT 1
-                    FROM dbo.LecturersCourseParticipations AS p
-                        JOIN dbo.Lecturers AS l ON p.lecturer_id = l.id
-                        JOIN dbo.Users AS u ON l.id = u.id
-                    WHERE c.id = p.course_id
-                        AND u.role = 'Lecturer'
-                        AND u.full_name = ?
-            )"""
-        )
-        params.append(lecturer_name)
+            params.append(literal_pattern(value))
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
     return fetch_all(_COURSE_SELECT + where + " ORDER BY c.id", *params)
 
@@ -138,29 +127,39 @@ def create_course(course_data: dict) -> dict:
     """
     with transaction_cursor() as cursor:
         cursor.execute("""
-            INSERT INTO dbo.Courses (course_code, title, description, credits, department_id, status)
+            INSERT INTO dbo.Courses (course_code, title, description, credits, department_id, status, progress_weight, final_weight)
             OUTPUT INSERTED.id
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, course_data["course_code"], course_data["title"], course_data.get("description"),
-            course_data["credits"], course_data["department_id"], course_data.get("status", "Active"))
+            course_data["credits"], course_data["department_id"], course_data.get("status", "Active"),
+            course_data["progress_weight"], course_data["final_weight"])
         return _read_written_course(cursor, cursor.fetchval())
 
 
-def update_course(course_id: int, changes: dict) -> dict | None:
-    """Patch supplied catalog fields by primary key.
+def lock_course(cursor, course_id):
+    """Lock the course while comparing immutable weights.
 
     Args:
-        course_id: Course primary key.
-        changes: Only the PATCH fields supplied by the caller.
-
+        cursor: Active transaction cursor.
+        course_id: Catalog primary key.
     Returns:
-        The updated catalog entry including its department name, or None if the ID is missing.
+        Current course or None.
     """
-    with transaction_cursor() as cursor:
-        updated = update_row(cursor, "Courses", _COURSE_FIELDS, course_id, changes)
-        if updated is None:
-            return None
-        return _read_written_course(cursor, course_id)
+    return fetch_one_dict(cursor.execute(_LOCKED_COURSE + " WHERE c.id = ?", course_id))
+
+
+def update_course(cursor, course_id, changes):
+    """Update a locked course.
+
+    Args:
+        cursor: Caller transaction cursor.
+        course_id: Catalog key.
+        changes: Validated patch.
+    Returns:
+        Persisted course.
+    """
+    update_row(cursor, "Courses", _COURSE_FIELDS, course_id, changes)
+    return _read_written_course(cursor, course_id)
 
 
 def delete_course(course_id: int) -> bool:
@@ -175,14 +174,30 @@ def delete_course(course_id: int) -> bool:
     return delete_row("Courses", course_id)
 
 
-def list_page(limit, offset):
-    """Read all courses, including inactive records for the Manager.
+def list_page(limit, offset, q, inactive_only):
+    """Read the Manager catalog.
 
     Args:
-        limit: Maximum records.
-        offset: Records to skip in ID order.
-
+        limit: Page size.
+        offset: Number to skip.
+        q: Literal code, title or department.
+        inactive_only: Restrict to the archive.
     Returns:
-        Page of courses with a total.
+        Page ordered by ID.
     """
-    return fetch_page(_COURSE_SELECT, limit, offset)
+    query, params = search_rows(_COURSE_SELECT, ["c.course_code", "c.title", "d.name"], q,
+                                ["c.status = 'Inactive'"] if inactive_only else [])
+    return fetch_page(query, limit, offset, *params)
+
+
+def eligible_lecturers(course_id, limit, offset):
+    """Read Q05 contacts through the eligibility function.
+
+    Args:
+        course_id: Catalog key.
+        limit: Page size.
+        offset: Number to skip.
+    Returns:
+        Page ordered by name then ID.
+    """
+    return fetch_page("SELECT * FROM dbo.fn_GetEligibleLecturers(?)", limit, offset, course_id, sort="full_name")

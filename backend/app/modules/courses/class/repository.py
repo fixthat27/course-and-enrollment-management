@@ -1,5 +1,6 @@
 """SQL Server queries for courses class."""
 
+from ..utils import search_rows
 from app.shared.database.rows import fetch_one_dict
 from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
 
@@ -7,8 +8,13 @@ from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, 
 _CLASS_SELECT = """
     SELECT cl.id, cl.offering_id, cl.class_code, cl.lecturer_id, u.full_name AS lecturer_name,
            cl.room, cl.day_of_week, cl.start_time, cl.end_time, cl.capacity, cl.status,
-           seats.enrolled_count, cl.capacity - seats.enrolled_count AS remaining_seats
+           c.course_code, c.title, d.name AS department_name, t.academic_year, t.semester, t.is_current,
+           t.academic_year * 10 + t.semester AS term, seats.enrolled_count, cl.capacity - seats.enrolled_count AS remaining_seats
     FROM dbo.CourseClasses AS cl
+    JOIN dbo.CourseOfferings o ON cl.offering_id = o.id
+    JOIN dbo.Courses c ON c.id = o.course_id
+    JOIN dbo.Departments d ON d.id = c.department_id
+    JOIN dbo.Terms t ON t.id = o.term_id
     LEFT JOIN dbo.Users AS u ON u.id = cl.lecturer_id
     CROSS APPLY (
         SELECT COUNT(*) AS enrolled_count FROM dbo.StudentClassRequests r
@@ -172,14 +178,21 @@ def delete_course_class(class_id: int) -> bool:
     return delete_row("CourseClasses", class_id)
 
 
-def list_page(limit, offset):
-    """Read all classes, including inactive records for the Manager.
+def list_page(limit, offset, q, archive, is_current):
+    """Read the Manager list with optional literal and archive filters.
 
     Args:
-        limit: Maximum records.
-        offset: Records to skip in ID order.
-
+        limit: Page size.
+        offset: Rows skipped.
+        q: Literal search text, including displayed term code.
+        archive: Restrict to records that are not Open.
+        is_current: Optional term scope.
     Returns:
-        Page of classes with a total.
+        Stable page ordered by department_name with a total.
     """
-    return fetch_page(_CLASS_SELECT, limit, offset)
+    conditions = ["cl.status <> 'Open'"] if archive else []
+    if is_current is not None:
+        conditions.append("t.is_current = 1" if is_current else "t.is_current = 0")
+    columns = ["cl.class_code", "cl.room", "u.full_name", "c.course_code", "c.title", "d.name", "CONCAT(t.academic_year, t.semester)"]
+    query, params = search_rows(_CLASS_SELECT, columns, q, conditions)
+    return fetch_page(query, limit, offset, *params, sort="department_name")

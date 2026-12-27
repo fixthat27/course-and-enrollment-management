@@ -1,11 +1,12 @@
 """SQL Server queries for courses offerings."""
 
+from ..utils import literal_pattern, search_rows
 from app.shared.database.rows import fetch_one_dict
 from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
 
 
 _OFFERING_SELECT = """
-    SELECT o.id, o.course_id, o.term_id, c.department_id, t.academic_year, t.semester,
+    SELECT o.id, o.course_id, o.term_id, c.department_id, t.academic_year, t.semester, t.is_current,
            c.course_code, c.title AS course_name, c.description,
            c.credits, d.name AS department_name, c.status AS course_status,
            t.academic_year * 10 + t.semester AS term,
@@ -23,7 +24,7 @@ def get_offerings(
     course_title: str | None = None,
     department_name: str | None = None,
     term: str | None = None,
-    *, open_only=False,
+    *, open_only=False, student_id=None,
 ) -> list[dict]:
     """Find offerings matching every supplied case-insensitive LIKE fragment.
 
@@ -32,26 +33,28 @@ def get_offerings(
         course_title: Part of the catalog title.
         department_name: Part of the managing department name.
         open_only: Restrict registration to active courses and open offerings.
+        student_id: Authenticated student for department priority, if any.
         term: Part of the displayed year and semester code, such as 20261.
 
     Returns:
-        Matching offering details in offering ID order.
+        Current registration offerings by priority and title, or all Manager rows by ID.
     """
-    conditions = ["c.status = 'Active'", "o.status = 'Open'"] if open_only else []
-    params = []
-    for column, value in (
-        ("c.course_code", course_code),
-        ("c.title", course_title),
-        ("d.name", department_name),
-    ):
+    source = "dbo.vw_CurrentCourseOfferings" if open_only else f"({_OFFERING_SELECT})"
+    conditions, params = [], []
+    for column, value in (("course_code", course_code), ("course_name", course_title),
+                          ("department_name", department_name), ("CONVERT(VARCHAR(12), term)", term)):
         if value is not None:
             conditions.append(f"LOWER({column}) LIKE LOWER(?)")
-            params.append(f"%{value}%")
-    if term is not None:
-        conditions.append("t.academic_year * 10 + t.semester LIKE ?")
-        params.append(f"%{term}%")
+            params.append(literal_pattern(value))
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
-    return fetch_all(_OFFERING_SELECT + where + " ORDER BY o.id", *params)
+    order = "id"
+    if open_only:
+        order = "course_name, id"
+        if student_id is not None:
+            order = """CASE WHEN department_id = (SELECT department_id FROM dbo.Students WHERE id = ?) THEN 0
+                            WHEN department_id IS NULL THEN 2 ELSE 1 END, course_name, id"""
+            params.append(student_id)
+    return fetch_all(f"SELECT * FROM {source} AS v{where} ORDER BY {order}", *params)
 
 
 def get_offerings_by_term(term: int, course_name: str | None = None, *, course_id: int | None = None) -> list[dict]:
@@ -201,14 +204,21 @@ def patch_offering(cursor, offering_id, changes):
     return _read_written_offering(cursor, offering_id)
 
 
-def list_page(limit, offset):
-    """Read all offerings, including inactive records for the Manager.
+def list_page(limit, offset, q, archive, is_current):
+    """Read the Manager list with optional literal and archive filters.
 
     Args:
-        limit: Maximum records.
-        offset: Records to skip in ID order.
-
+        limit: Page size.
+        offset: Rows skipped.
+        q: Literal search text, including displayed term code.
+        archive: Restrict to records that are not Open.
+        is_current: Optional term scope.
     Returns:
-        Page of offerings with a total.
+        Stable page ordered by id with a total.
     """
-    return fetch_page(_OFFERING_SELECT, limit, offset)
+    conditions = ["o.status <> 'Open'"] if archive else []
+    if is_current is not None:
+        conditions.append("t.is_current = 1" if is_current else "t.is_current = 0")
+    columns = ["c.course_code", "c.title", "d.name", "CONCAT(t.academic_year, t.semester)"]
+    query, params = search_rows(_OFFERING_SELECT, columns, q, conditions)
+    return fetch_page(query, limit, offset, *params, sort="id")

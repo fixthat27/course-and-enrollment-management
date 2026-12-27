@@ -32,3 +32,18 @@ def participation_detail(record: dict) -> dict:
         "course_id": [str(record["course_id"])],
         "course_name": [record["course_name"]],
     }
+
+
+def literal_pattern(value):
+    """Treat SQL Server LIKE metacharacters as ordinary search text."""
+    return "%" + value.replace("[", "[[]").replace("%", "[%]").replace("_", "[_]") + "%"
+
+
+def search_rows(select, columns, q, conditions=()):
+    """Combine code-owned predicates with a parameterized literal substring query."""
+    clauses = list(conditions)
+    params = []
+    if q:
+        clauses.append("(" + " OR ".join(f"LOWER({column}) LIKE LOWER(?)" for column in columns) + ")")
+        params = [literal_pattern(q)] * len(columns)
+    return select + (" WHERE " + " AND ".join(clauses) if clauses else ""), params

@@ -121,6 +121,13 @@ class ManagedClassResponse(BaseModel):
     start_time: time
     end_time: time
     capacity: int
+    course_code: str
+    title: str
+    department_name: str
+    academic_year: int
+    semester: int
+    term: int
+    is_current: bool
     enrolled_count: int
     remaining_seats: int
     status: str

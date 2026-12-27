@@ -33,7 +33,7 @@ def test_create_course_duplicate_code():
     payload = CourseCreate(
         course_code="IT3011",
         title="Database Lab",
-        credits=3,
+        credits=3, progress_weight=0.4, final_weight=0.6,
         department_id=1,
     )
     with (
@@ -52,7 +52,7 @@ def test_course_validation_credits():
         CourseCreate(
             course_code="IT9999",
             title="Overloaded Course",
-            credits=10,
+            credits=10, progress_weight=0.4, final_weight=0.6,
             department_id=1,
         )
 
@@ -85,21 +85,18 @@ def test_catalog_endpoint_combines_filters_without_changing_response_shape(manag
         "course_code": "IT30",
         "course_title": "Database",
         "department_name": "Computer Science",
-        "lecturer_name": "Nguyễn Văn An",
     }
     with patch.object(catalog_repository, "get_all_courses", return_value=[]) as query:
         response = manager.get("/api/v1/courses", params=filters)
     assert response.status_code == 200
     assert response.json() == []
-    query.assert_called_once_with("IT30", "Database", "Computer Science", "Nguyễn Văn An",
+    query.assert_called_once_with("IT30", "Database", "Computer Science",
                                   active_only=False, q=None, department_id=None)
 
 
-def test_lecturer_name_over_max_length_is_rejected_before_query(manager):
-    with patch.object(catalog_repository, "get_all_courses") as query:
-        response = manager.get("/api/v1/courses", params={"lecturer_name": "a" * 256})
-    assert response.status_code == 422
-    query.assert_not_called()
+def test_catalog_no_longer_exposes_exact_lecturer_filter():
+    operation = app.openapi()["paths"]["/api/v1/courses"]["get"]
+    assert "lecturer_name" not in {p["name"] for p in operation["parameters"]}
 
 
 def test_course_feature_routes_have_distinct_tags():
@@ -127,7 +124,7 @@ def test_offering_collection_reaches_the_offering_router(manager):
 
     assert response.status_code == 200
     assert response.json() == []
-    query.assert_called_once_with("it", "liệu", "trường", "26", open_only=False)
+    query.assert_called_once_with("it", "liệu", "trường", "26", open_only=False, student_id=None)
 
 
 @pytest.mark.parametrize("method, payload", [
@@ -210,7 +207,7 @@ def test_every_catalog_operation_requires_authentication_and_all_writes_require_
     ("terms", {"semester": 4, "academic_year": 2026}),
     ("departments", {"name": "  "}),
     ("departments", {"name": "Science", "email": "bad"}),
-    ("courses", {"course_code": "C1", "title": "Lab", "credit": 0, "department_id": 1}),
+    ("courses", {"course_code": "C1", "title": "Lab", "credit": 0, "progress_weight": 0.4, "final_weight": 0.6, "department_id": 1}),
     ("offerings", {"course_id": 0, "term_id": 1}),
 ])
 def test_manager_input_rejected_before_writing(manager, path, payload):
@@ -248,3 +245,21 @@ def test_catalog_sql_diagnostic_is_not_exposed(manager):
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "INTERNAL_ERROR"
     assert "sensitive diagnostic" not in response.text
+
+
+@pytest.mark.parametrize("weights", [{}, {"progress_weight": 0.4}, {"progress_weight": None, "final_weight": 1},
+                                     {"progress_weight": -0.1, "final_weight": 1.1},
+                                     {"progress_weight": 0.555, "final_weight": 0.445},
+                                     {"progress_weight": 0.1, "final_weight": 0.8}])
+def test_course_requires_valid_weights_before_insert(manager, weights):
+    for path, key in (("/manager/courses", "credit"), ("/courses", "credits")):
+        body = {"course_code": "DEMO", "title": "Test", key: 3, "department_id": 1, **weights}
+        with patch.object(catalog_repository, "get_course_by_code") as lookup:
+            assert manager.post("/api/v1" + path, json=body).status_code == 422
+            lookup.assert_not_called()
+
+
+def test_invalid_sort_and_reports_query(manager):
+    assert manager.get("/api/v1/terms", params={"sort": "semester, id"}).status_code == 422
+    assert manager.get("/api/v1/manager/reports/grade-statistics").status_code == 422
+    assert manager.get("/api/v1/manager/reports/enrollments?term_id=1&status=Bad").status_code == 422

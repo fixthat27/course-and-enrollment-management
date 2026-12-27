@@ -37,7 +37,7 @@ def fetch_one(sql: str, *params) -> dict | None:
 
 
 def update_row(cursor, table, fields, record_id, changes):
-    """Patch supplied allowlisted columns by primary key with OUTPUT INSERTED.
+    """Patch supplied allowlisted columns by primary key and read back the row after triggers.
 
     Args:
         cursor: Open ODBC cursor owned by the caller's transaction.
@@ -47,15 +47,20 @@ def update_row(cursor, table, fields, record_id, changes):
         changes: Only the PATCH fields supplied by the caller.
 
     Returns:
-        The row projected by OUTPUT, or None when the ID is missing.
+        The persisted row, or None when the ID is missing.
     """
     columns = supplied_columns(fields, changes)
     assignments = ", ".join(f"{field} = ?" for field in columns)
-    projection = ", ".join(f"INSERTED.{field}" for field in ("id", *fields))
-    return fetch_one_dict(cursor.execute(
-        f"UPDATE dbo.{table} SET {assignments} OUTPUT {projection} WHERE id = ?",
+    projection = ", ".join(("id", *fields))
+    cursor.execute(
+        f"""DECLARE @changed TABLE (id INT);
+            UPDATE dbo.{table} SET {assignments} OUTPUT INSERTED.id INTO @changed WHERE id = ?;
+            SELECT {projection} FROM dbo.{table} WHERE id IN (SELECT id FROM @changed);""",
         [changes[field] for field in columns] + [record_id],
-    ))
+    )
+    while cursor.description is None and cursor.nextset():
+        pass
+    return fetch_one_dict(cursor)
 
 
 def delete_row(table: str, record_id: int) -> bool:
@@ -74,25 +79,35 @@ def delete_row(table: str, record_id: int) -> bool:
         return cursor.fetchone() is not None
 
 
-def fetch_page(select_sql, limit, offset, *params):
+_ORDERS = {
+    "id": "id", "academic_year": "academic_year DESC, semester DESC, id",
+    "semester": "semester DESC, academic_year DESC, id",
+    "department_name": "department_name, class_code, id", "full_name": "full_name, id",
+    "score": "row_number", "demand": "demand_rank, id",
+}
+
+
+def fetch_page(select_sql, limit, offset, *params, sort="id"):
     """Page a code-owned SELECT with a unique id and retain totals on empty pages.
 
     Args:
         select_sql: Static SQL projection with optional parameterized predicates.
         limit: Maximum rows.
-        offset: Rows to skip in ascending ID order.
+        offset: Rows to skip.
+        sort: Allowlisted ordering with a unique tie breaker.
         params: Values bound to the SELECT predicates.
 
     Returns:
         Page envelope including the total before pagination.
     """
+    order = _ORDERS[sort]
     rows = fetch_all(f"""
         WITH matches AS ({select_sql}),
         page_rows AS (
-            SELECT * FROM matches ORDER BY id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            SELECT * FROM matches ORDER BY {order} OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
         )
         SELECT totals.total, p.* FROM (SELECT COUNT(*) AS total FROM matches) totals
-        LEFT JOIN page_rows p ON 1 = 1 ORDER BY p.id
+        LEFT JOIN page_rows p ON 1 = 1 ORDER BY {order}
     """, *params, offset, limit)
     total = rows[0]["total"]
     items = rows if rows[0]["id"] is not None else []
