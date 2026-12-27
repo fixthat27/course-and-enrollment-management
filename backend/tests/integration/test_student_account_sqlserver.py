@@ -1,6 +1,8 @@
 """Verify generated credentials through the Manager and login APIs on SQL Server."""
 from unittest.mock import Mock
 
+import pytest
+
 from test_courses_sqlserver import authorized_client, db, pytestmark
 
 
@@ -54,3 +56,30 @@ def test_lecturer_uses_department_address(db, monkeypatch):
     for profile in ({}, {"department_id": 1}, {"department_id": 999999}):
         assert client.post("/api/v1/manager/users", json={**payload, "profile": profile}).status_code == 422
     notify.assert_called_once()
+
+
+@pytest.mark.parametrize("user_id,code", [(9, "student_code"), (4, "lecturer_code")])
+def test_issued_profile_code_is_read_only(db, user_id, code):
+    client = authorized_client()
+    path = f"/api/v1/manager/users/{user_id}"
+    before = client.get(path).json()
+    assert before["profile"][code]
+
+    for route in (path, f"/api/v1/users/{user_id}"):
+        for value in ("REPLACEMENT", None, before["profile"][code]):
+            response = client.patch(route, json={"full_name": "Changed", "profile": {code: value}})
+            assert response.status_code == 422
+            assert response.json()["error"]["code"] == "INVALID_INPUT"
+    assert client.get(path).json() == before
+
+    response = client.patch(path, json={"full_name": "Changed", "profile": {"department_id": None}})
+    assert response.status_code == 200
+    assert response.json()["full_name"] == "Changed"
+    assert response.json()["profile"]["department_id"] is None
+    assert response.json()["profile"][code] == before["profile"][code]
+
+
+def test_manager_code_remains_editable(db):
+    response = authorized_client().patch("/api/v1/manager/users/1", json={"profile": {"manager_code": "MGR9001"}})
+    assert response.status_code == 200
+    assert response.json()["profile"]["manager_code"] == "MGR9001"

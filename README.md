@@ -220,8 +220,7 @@ Example Student payload for `POST /api/v1/manager/users`
 
 ```json
 {
-  "email": "new@edu.vn",
-  "password": "Str0ng!Pass",
+  "personal_email": "new@example.org",
   "full_name": "New User",
   "role": "Student",
   "status": "Active",
@@ -229,7 +228,9 @@ Example Student payload for `POST /api/v1/manager/users`
 }
 ```
 
-Students default to Active, Undergraduate and the current admission year in Vietnam. Omit student_code to allocate SV followed by the year and a five-digit number. Lecturer and Manager codes are generated independently as `GVXXXX` and `MGRXXXX` when omitted. Numeric suffixes continue from existing codes, including legacy `MGR003`. Explicit codes remain supported. Click the header avatar to see your own profile.
+For Student and Lecturer creation, send `personal_email` as the one-time SMTP recipient. Omit `email`, `password` and profile codes. The server issues a login email and random password, then emails them after commit. The response contains the login email. Lecturers require `profile.department_id` for a department with a valid email. Students default to Active, Undergraduate and the current admission year in Vietnam.
+
+Student codes use SV followed by the year and five digits. Lecturer codes use `GVXXXX`. Both are read-only. Omit `profile.student_code` and `profile.lecturer_code` from PATCH or the entire request returns 422. Managers still provide `email` and `password` at creation and can edit `manager_code`. Omitted Manager codes use `MGRXXXX`, continuing from existing numeric suffixes including legacy `MGR003`. Click the header avatar to see your own profile.
 
 ### Courses
 

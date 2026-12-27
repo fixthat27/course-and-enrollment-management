@@ -23,10 +23,8 @@ class StudentProfileCreate(InputModel):
 
 
 class Profile(StudentProfileCreate):
-    """Role-specific fields submitted when creating or editing an account profile."""
+    """Writable profile fields. Student and lecturer codes are issued only at creation."""
 
-    student_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
-    lecturer_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
     manager_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
 
 

@@ -38,7 +38,7 @@ writes can change the total between those statements.
 
 Legacy `/users` GET/POST/PATCH routes remain available but now require Manager
 access. Their list retains the array response, with bounded pagination.
-Account and profile creation share one transaction. The profile object is optional.
+Account and profile creation share one transaction. The profile object is required for Lecturer creation and optional for Student and Manager creation.
 
 Create example:
 
@@ -56,6 +56,9 @@ Student creation assigns the student code, login email and password automaticall
 Undergraduate in SQL Server. Account status defaults to Active.
 PATCH accepts full_name, dob, gender, status and profile; cannot change role,
 email or password. Null dob/gender/department/admission_year clears that field.
+Both PATCH routes reject the entire request with `422 INVALID_INPUT` if the
+profile includes `student_code` or `lecturer_code`, even when unchanged or null.
+These codes remain visible in responses. Manager codes remain editable.
 
 Errors use `{"error":{"code":"...","message":"...","details":{}}}`:
 401 INVALID_CREDENTIALS, 403 ACCOUNT_SUSPENDED/FORBIDDEN,
