@@ -1,15 +1,10 @@
-"""Run with CLASS_SEARCH_SQL_TESTS=1 after Trí integrates the shared list predicate."""
-
-import os
-
-import pytest
+"""Class code search uses the registration suite's SQL Server fixture."""
 
 from app.shared.database.transaction import transaction_cursor
 from test_course_requests_sqlserver import get
 from test_registration_sqlserver import offering, pytestmark, section, select, term  # noqa: F401
 
 
-@pytest.mark.skipif(os.getenv("CLASS_SEARCH_SQL_TESTS") != "1", reason="requires shared search patch")
 def test_class_code_search(term):
     parent = offering(term)
     target = section(parent)
