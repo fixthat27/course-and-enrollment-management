@@ -35,11 +35,13 @@ backend/
 │       ├── courses/      # catalog, offerings, class, participation
 │       ├── facility/     # department, term
 │       ├── registration/ # course, class, confirmation
-│       └── enrollment/
+│       ├── enrollment/
+│       └── reports/      # Manager analytics
 ├── requirements.txt
 └── tests/
 database/
 ├── script/
+├── migrations/
 └── tests/
 frontend/                 # Role-based portal and local Bootstrap CSS
 ```
@@ -58,7 +60,21 @@ For a fresh local database, run the following in one SQLCMD session from the rep
 :r database/script/03_constraints.sql
 :r database/script/04_indexes.sql
 :r database/script/05_data.sql
+:r database/script/06_functions.sql
+:r database/script/07_views.sql
+:r database/script/08_procedures_triggers.sql
+:r database/script/09_reports_analytics.sql
 ```
+
+For SQL Server 2017+ use compatibility level 110 or higher for the analytics views. Use synthetic demo accounts only on an isolated database. The seed creates three terms, 20 courses, 40 offerings, 46 classes and 127 enrollments. It opens two real UTC windows relative to the time the script runs. A Manager can change the dates in **Terms**.
+
+#### Existing local database
+
+1. Take a full backup and verify that it restores to a separate test database. Stop writers during the upgrade. Keep the old application and backup until verification is complete.
+2. Do not rerun 01–05. Review [the upgrade script](database/migrations/001_term_windows_course_weights.sql) against the old DDL. In a local copy set @current_term_id to a verified existing ID or set @close_all=1 to deliberately leave no current term. Supply one approved weight pair per course_code in #CourseWeights, including inactive and graded courses. No fallback weights are assigned.
+3. Run the whole migration batch once in the target database, outside any other transaction. It checks the mapping, backfills nullable columns, converts them to NOT NULL without defaults, and installs checks and indexes. A missing mapping aborts the upgrade. Existing grades and request states stay unchanged. Compare historical grades with the approved mapping and investigate differences separately.
+4. Apply 06–09 in order. Check that `SELECT * FROM dbo.vw_IntegrityIssues` returns no rows. Verify the selected term before enabling the new application. Both windows start closed on upgraded databases. Without a current term every term matches the history filter. Configure the intended dates in **Terms** using Vietnam time.
+5. On failure after commit, stop writes, restore the verified backup to an isolated database and validate it before switching back to the previous app. Never use the demo seed as recovery.
 
 ### 2. Backend
 
@@ -92,31 +108,25 @@ The API is available at `http://localhost:8000`. Swagger UI at `/docs`.
 
 Start Uvicorn and open the [academic portal](http://localhost:8000/ui/). FastAPI serves Bootstrap locally for offline demos. The UI calls `/api/v1`, stores the bearer token in the tab's `sessionStorage`, and checks `GET /auth/me` after login and on reload. Signing out clears the tab's session.
 
-1. **Student** — Browse **Course catalog** and filter **Course offerings** by *Term code*. Use *Term ID* to filter **Course requests** and **Class requests**. In **Record lookup**, enter a class ID and optionally the expected offering ID from the course request. Look up a term by ID to see its academic year and semester. **History and grades** shows official enrollments. Look up an enrollment's class ID for its weekday, time and room.
-2. **Lecturer** — Open **Class roster** and filter by class ID to see enrolled students and grades in the classes assigned to you.
-3. **Manager** — Open **Accounts** to search by name, email, profile code, role or status. Use **Create account** to select a role and enter its profile code. Use **View / Edit** to update an account. PATCH sends only changed fields. Clearing the date of birth, gender, department ID or admission year sends `null`. Managers can also browse enrollments and catalog data, and look up classes, terms and lecturer participation by ID. Use **Departments** and **Terms** to prepare the catalog. In **Course catalog**, create the course and open **Lecturers** to add an active participant. Create an offering in **Course offerings**, then choose its lecturer and weekly meeting in **Course classes**. Use **Assign** to change the lecturer before enrollment. **Edit** also offers deletion for unused records.
+Use the demo password documented at the top of the seed script. These addresses belong to the new seed only.
 
-For the two-stage registration demo, use a dedicated test database and a fresh Student account. Prepare two open classes for the same offering to demonstrate switching classes. The seed provides one class per offering. Use [Swagger UI](http://localhost:8000/docs) to sign in via `POST /auth/login`, authorize with the Student token, and select and lock the course. Then sign in to the portal as the same Student and use **Course requests → Choose class** to [select, switch, remove or lock a class](docs/CLASS_REGISTRATION.md).
-
-| API step (relative to `/api/v1`) | What to verify |
-| --- | --- |
-| POST `/student/course-requests` with `offering_id`, then POST `/student/course-requests/lock` with `term_id` | Check `locked_count`. Refresh the requests screen to see the selected requests for that term marked `Locked`. |
-| POST `/student/class-requests` with `course_request_id` and `class_id`, then PATCH `/student/class-requests/{id}` with the other class ID | Check the new class in the UI. A class from another offering returns `409 CLASS_OFFERING_MISMATCH`. |
-| Confirm the class ID and POST `/student/class-requests/{id}/lock` | Check both `class_request` and `enrollment`, then open **History and grades**. After `409 CLASS_FULL`, use PATCH to choose another class while the request is still Selected. |
-| Sign in as the assigned Lecturer | Filter **Class roster** by class ID to verify the enrollment. |
+- **Manager** — demo1@example.org. Edit Terms to switch the current period or set course and class windows in UTC+7. Leave both boundaries blank to close a phase. In Course catalog, enter both weights, then use Lecturers to manage participation. Assign changes the existing class through PUT. Old records lists accounts, inactive courses, non-open offerings/classes and non-current terms. Reports provides demand, capacity, enrollment, workload, score distributions and rankings.
+- **Student** — demo45@example.org starts with no requests. Select in Course offerings and review or remove in Course requests. After automatic course confirmation, open Class requests to [select, switch or remove a class](docs/CLASS_REGISTRATION.md). IT3020-02 overlaps IT3011-01. IT3020-03 starts when IT3011-01 ends. demo18@example.org has a class draft in IT3011. demo16@example.org has prior-term grades for testing the history contract. Use lowercase email addresses.
+- **Lecturer** — demo4@example.org. Classes and Old records use the assignment and grade endpoints in the [integration handoff](docs/INTEGRATION_HANDOFF.md).
 
 ### Current API coverage
 
-| Screen in specification 1.2 | Available routes and limitations |
-| --- | --- |
-| Catalog and offerings (§6.4, §6.9) | `GET /courses` and `GET /courses/offerings` return arrays. Offerings include `term` (a display code), `class_count` and `course_name`. They also include `course_id`, `term_id`, `department_id`, `academic_year` and `semester`. Filters that require a term ID use the database ID. |
-| Classes, terms and schedules (§6.2, §6.4) | `GET /offerings/{offering_id}/classes` lists classes with schedules, lecturers and remaining seats. `GET /courses/classes/{class_id}` returns the offering ID, schedule, room and capacity. `GET /courses/terms/{term_id}` returns the academic year and semester. `GET /terms` lists terms. Student schedules remain unavailable. |
-| Requests, history and roster (§6.5–6.9) | Both request lists return `{items,total,limit,offset}`. History uses `GET /student-enrollments/me` and the roster uses `GET /student-enrollments`. Both return arrays with limit/offset pagination. The UI displays `Verified` as **Enrolled**, null scores as **Not graded yet**, and zero as **0**. Grade entry and completion endpoints are unavailable. |
-| Management and reports (§6.2, §6.7–6.9) | `/manager/users` enforces the Manager role for GET, POST and PATCH. Manager CRUD, participation and assignment are available. Demand, capacity and workload report endpoints remain unavailable. |
+The catalog, current offerings, Manager CRUD, participation, assignment, both basic registration phases, six reports and legacy enrollment reads are registered. The portal consumes the agreed contracts for the lecturer directory, schedule, history, teaching assignments, roster and grade editing. Those new backend endpoints are **pending**. The legacy array endpoints /student-enrollments and /student-enrollments/me are still available.
+
+**Registration deadlines** — Run FastAPI with lifespan enabled. The worker checks the current term on startup and every 10 seconds. It confirms courses at course_reg_end and assigns seats at class_reg_end in selected_at, id order. Switching changes priority. Full classes leave requests Selected. Keep the term current until processing finishes. NULL windows do not trigger confirmation. Manual lock endpoints have been removed. The 25-credit rule still awaits integration. Do not rely on the UI to enforce these rules. The letter-grade trigger, student procedures, public directory, SQL roles and SMTP belong to the other modules. See the [owner and DTO checklist](docs/INTEGRATION_HANDOFF.md).
+
+### Manager reports
+
+GET /api/v1/manager/reports/{report} requires a Manager token and term_id. All reports return items, total, limit and offset. Use class-capacity for every class, course-demand for conversion and changes since the previous offering, enrollments with optional status, lecturer-workload for all lecturers, grade-statistics for final exam statistics per class and grade-rankings for credit-weighted final exam rankings of completed enrollments. The last two reports use final_score. They do not calculate the course letter grade.
 
 ### Tests
 
-From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, applies scripts 02–05 in a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
+From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, applies scripts 02–09 in a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
 
 ```powershell
 $env:DB_SERVER = '.\SQLEXPRESS'
@@ -185,7 +195,7 @@ All catalog and facility routes require an active bearer identity. **Existing cl
 | `/manager/courses/{course_id}/lecturers` | GET participants with eligibility. POST `{"lecturer_id":4}` to add one active participant. DELETE by appending `/{lecturer_id}` when unused. |
 | `/manager/classes/{class_id}/lecturer` | PUT `{"lecturer_id":4}` to assign a participant. Repeating the current assignment is safe. |
 
-Use `credit` (1–5) for Manager catalog writes. The legacy course API uses `credits`. Manager class creation takes `offering_id`, `class_code`, `lecturer_id`, `room`, `day_of_week` (1–7), `start_time`, `end_time`, `capacity` (1–800) and optional `status` (Open or Closed). Use PATCH for other edits and PUT for reassignment. Once any enrollment exists, the lecturer, weekday and start/end times are locked. Every enrollment counts toward minimum capacity.
+Both course creation routes require progress_weight and final_weight, each in [0,1] with at most two decimal places and sum 1.00. Weights are permanent once created. Manager responses always return weights_locked=true. Both PATCH routes reject changed weights (409 RESOURCE_IN_USE) and accept unchanged values. Only an unreferenced course can be deleted and recreated with new weights. Existing upgraded databases need only the trg_Courses_ProtectWeights batch from 08_procedures_triggers.sql for this rule. Use `credit` (1–5) for Manager catalog writes. The legacy course API uses `credits`. Manager class creation takes `offering_id`, `class_code`, `lecturer_id`, `room`, `day_of_week` (1–7), `start_time`, `end_time`, `capacity` (1–800) and optional `status` (Open or Closed). Use PATCH for other edits and PUT for reassignment. Once any enrollment exists, the lecturer, weekday and start/end times are locked. Every enrollment counts toward minimum capacity.
 
 Errors use `{"error":{"code":"CAPACITY_TOO_SMALL","message":"…","details":{}}}`. Missing authentication returns 401, insufficient permissions 403, missing records 404, conflicts 409 and invalid payloads 422. An in-use department cannot be deleted even when the underlying profile FK uses SET NULL.
 
@@ -193,7 +203,7 @@ Errors use `{"error":{"code":"CAPACITY_TOO_SMALL","message":"…","details":{}}}
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/courses` | List courses in ID order. Combine `course_code`, `course_title`, `department_name` (SQL `LIKE`) and `lecturer_name` (full-name equality). |
+| GET | `/api/v1/courses` | List courses in ID order. Combine `course_code`, `course_title`, `department_name` (literal substrings). |
 | GET | `/api/v1/courses/{course_id}` | Get a course by ID |
 | POST | `/api/v1/courses` | Create a new course |
 | PATCH | `/api/v1/courses/{course_id}` | Partially update a course |
@@ -210,9 +220,9 @@ The courses router also serves the following resources under `/api/v1/courses`.
 
 `GET /api/v1/courses/offerings` accepts the optional `course_code`, `course_title`, `department_name` and `term` filters. All supplied filters must match. Text filters use case-insensitive SQL `LIKE`. The term filter matches part of the displayed term code (e.g. `2026` matches `20261`).
 
-POST an offering with `{"course_id": 1, "term_id": 2}`. Status defaults to `Open`. PATCH accepts any supplied subset of `course_id`, `term_id` and `status`. List, detail, POST and PATCH return the same fields per offering: `id`, `course_id`, `term_id`, `department_id`, `academic_year`, `semester`, `course_code`, `course_name`, `description`, `credits`, `department_name`, `course_status`, `term`, `status` and `class_count`. The `term` field combines the academic year and semester. The count includes closed classes and is zero for an empty offering.
+POST an offering with `{"course_id": 1, "term_id": 2}`. Status defaults to `Open`. PATCH accepts any supplied subset of `course_id`, `term_id` and `status`. List, detail, POST and PATCH return the same fields per offering: `id`, `course_id`, `term_id`, `department_id`, `academic_year`, `semester`, `course_code`, `course_name`, `description`, `credits`, `department_name`, `course_status`, `term`, `is_current`, `status` and `class_count`. The `term` field combines the academic year and semester. The count includes closed classes and is zero for an empty offering.
 
-`GET /api/v1/courses?lecturer_name=Nguyễn%20Văn%20An` returns courses linked through participation to lecturers with that full name. Courses appear even if the lecturer has no assigned class. Course writes accept `department_id` and the course response displays `department_name`.
+Use GET /api/v1/courses/{course_id}/lecturers for eligible public contacts. The exact lecturer-name search filter has been removed. The legacy write payloads below retain their lecturer field. For Students, GET /courses/offerings returns Active/Open rows in the current term, prioritizing the signed-in student's department, then course name and ID. Manager lists support q on courses, classes and offerings. Classes sort by department, class code and ID. Term lists take sort=academic_year or sort=semester, term and is_current. See [§6.9](docs/Course_Enrollment_Management_1.2.md#69-contract-màn-hình-đọc-dữ-liệu-và-báo-cáo).
 
 To register several courses for one lecturer, POST their full name in `lecturer` and two parallel arrays, `course_id` (string IDs) and `course_name` (matching catalog titles). Each pair creates one row in `dbo.LecturersCourseParticipations`. The command requires one identifiable active lecturer and rolls back the entire batch on a conflict. The response lists the submitted courses in order and returns the first pair's ID. GET, PATCH and DELETE by participation ID each address one pair. A class assignment protects its lecturer-course pair from replacement or deletion.
 
@@ -222,18 +232,16 @@ Class requests use `course_offering_id`, a lecturer name, an English weekday and
 
 ```json
 {
-  "course_code": "IT3011",
+  "course_code": "DEMO101",
   "title": "Introduction to Databases",
   "description": "Fundamentals of relational databases",
   "credits": 3,
+  "progress_weight": 0.4,
+  "final_weight": 0.6,
   "department_id": 1,
   "status": "Active"
 }
 ```
-
-## Known issues
-
-- **Seeded registration progress.** Every seeded course and class request is `Locked` and each class request has one enrollment. The seed has no draft requests and only one class per offering. Student 14, the only Student without requests, is `Suspended`. For a registration demo, create a new Student and a second class in the same offering.
 
 ## Environment variables
 

@@ -11,7 +11,7 @@ Work from the project root and apply `AGENTS.md`. For an audit, deliver findings
 
 - Record the branch, commit and working-tree changes. Inventory tracked files and nested agent instructions. Inspect `README.md`, `docs/QUERY_DEVELOPMENT_WORKFLOW.md`, `docs/IDENTITY_MODULE.md` and `backend/requirements.txt`.
 - Start at `backend/app/main.py` and `backend/app/api.py`. Verify that imports and router registration work before treating a decorator as a live route. Trace HTTP → Pydantic and auth dependencies → service → parameterized repository SQL → SQL Server → response schema. Check error handling around dependency resolution as well as inside route handlers.
-- SQL Server setup lives in `database/script/01_database.sql` through `05_data.sql`. Tests live in `backend/tests/{unit,integration}` and `database/tests`.
+- SQL Server setup lives in `database/script/01_database.sql` through `09_reports_analytics.sql`. Tests live in `backend/tests/{unit,integration}` and `database/tests`.
 
 ### Backend layout for implementation and review
 
@@ -46,6 +46,7 @@ backend/app/
     │   ├── course/
     │   ├── class/
     │   └── confirmation/      # both phase locks and the atomic enrollment write
+    ├── reports/               # Manager demand, capacity, workload, enrollments and grade statistics
     └── enrollment/            # scoped reads of official enrollments and grades
 ```
 
@@ -70,6 +71,13 @@ In every `schemas.py`, put one short purpose docstring immediately below each sc
 - The team keeps the checked-in DDL as the physical schema (specification §1.5, which lists every difference from the ERD). Use DDL names: profile `id`, `LecturersCourseParticipations`, redundant request keys `StudentClassRequests.student_id` and `StudentEnrollments.course_request_id`. Because the DDL lacks single-column UNIQUE on `StudentClassRequests.course_request_id` and `StudentEnrollments.class_request_id`, verify that services enforce one child per parent under locks. Every enrollment status occupies a seat, including `Dropped` (BR-15). Keep proposed semantics explicit, such as transitions to `Studying`/`Dropped` and offering `Ongoing`/`Close`. Resolve schema/API/business conflicts through the approvals in `AGENTS.md`.
 - Trace enrollments through class request → course request → Student → User and class request → class → offering → course/term. Check whether the two branches refer to the same offering and whether redundant keys agree in the current DDL. Read the confirmation time from the class request lock timestamp. Check NULLs, one-to-many join multiplication, stable sorting and empty classes. Use SQL for aggregates.
 - For writes, verify object ownership, the allowed state transition, the matching offering, rollback and idempotency. Check that capacity edits and registration serialize on the same class row before reading occupancy. Record lock order, same-connection scope and retry behavior across both modules. Require two independent SQL Server connections to claim last-seat concurrency coverage. Keep schedule overlap and letter-grade policy tied to recorded decisions.
+
+### Integration checks for the December 2026 decisions
+
+- Read docs/INTEGRATION_HANDOFF.md. Separate delivered endpoints from contracts owned by Thịnh, Trí and Khánh. Do not implement another owner's procedures or register unavailable routers. Preserve legacy lecturer write payloads. Check that exact lecturer-name catalog filtering is absent.
+- Validate the one-current-term filtered index, both independent UTC windows, null pairing, the exclusive end boundary and Vietnam time conversion. Check automatic confirmation at each deadline, startup catch-up, class priority by selected_at then id, and unconfirmed drafts when full. Check schedule conflicts at selection, replacement and confirmation. Verify Student write enforcement separately from disabled buttons. Include Selected and Locked in the 25-credit limit under the Student lock.
+- Require both course weights without SQL defaults. Verify that service and set-based trigger reject weight changes immediately after creation, even without grades. Only unreferenced courses may be deleted and recreated. Grade writes must reread after the trigger and precede completion. Direct OUTPUT without INTO is incompatible with an enabled trigger on the same DML event.
+- Use 02–09 in an isolated empty courses fixture. Test the existing-database upgrade separately with a complete and incomplete mapping. Never replay demo data on populated databases. Check Q25, empty classes, all occupancy statuses, nulls, tied modes, rank ties, previous offerings and role visibility. Historical data uses is_current=0 independently of window expiry.
 
 ## 3. Propose small, compatible extractions
 
