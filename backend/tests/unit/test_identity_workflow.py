@@ -34,7 +34,12 @@ def account_writer():
 def test_create_role_profile(role, profile, account_writer):
     data = UserCreate(email="test@example.com", password="Password123", full_name="Test", role=role, profile=profile)
     account, profile_insert = account_writer
-    assert service.create_user(data) == USER
+    with patch.object(service, "notify_student_created") as notify:
+        assert service.create_user(data) == USER
+    if role == "Student":
+        notify.assert_called_once_with(USER["id"], data.email)
+    else:
+        notify.assert_not_called()
     cursor, values, hashed = account.call_args.args
     if role == "Student":
         from app.modules.identity.validations import admission_year_now
@@ -123,12 +128,14 @@ def test_profile_insert_failure_rolls_back():
     cursor.fetchone.return_value = (42,)
     cursor.execute.side_effect = [cursor, RuntimeError("profile failure")]
     payload = UserCreate(email=USER["email"], password="Password123", full_name=USER["full_name"],
-                         role="Manager", profile={"manager_code": "M1"})
+                         role="Student", profile={"student_code": "S1"})
     with patch("app.shared.database.transaction.get_connection", return_value=connection), \
-            patch.object(repository, "get_user_by_email", return_value=None):
+            patch.object(repository, "get_user_by_email", return_value=None), \
+            patch.object(service, "notify_student_created") as notify:
         with pytest.raises(RuntimeError):
             service.create_user(payload)
     connection.rollback.assert_called_once()
+    notify.assert_not_called()
     connection.commit.assert_not_called()
     cursor.close.assert_called_once()
     connection.close.assert_called_once()
