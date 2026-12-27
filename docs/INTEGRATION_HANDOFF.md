@@ -6,8 +6,8 @@ Cập nhật ngày 27/12/2026. Contract đã được Tân xác nhận. Phạm v
 
 - Tân quản lý DDL và seed 02–05, các file nền 06–09, migration, registry `backend/app/api.py`, fixture courses, frontend và tài liệu chung. Giữ router tĩnh `/courses/offerings` trước `/courses/{course_id}`. Module reports đã đăng ký. Tân chỉ import router của thành viên khi module có mặt.
 - Thịnh sở hữu identity và `10_security_roles.sql`. Trí sở hữu registration/course, schedule, history. Khánh sở hữu registration/class và enrollment. Trong registration/confirmation, Trí phụ trách hàm khóa course theo term, Khánh phụ trách hàm khóa class và ghi enrollment. Để tránh sửa chồng, Trí tích hợp thay đổi chung của RegistrationFilterQuery và list_requests, Khánh cung cấp điều kiện theo lớp và test.
-- Mỗi bạn nộp SQL riêng theo loại, ví dụ `07_views_khanh.sql`, `08_procedures_triggers_thinh.sql` nếu có object tương ứng. Không định nghĩa lại object của bạn khác. Tích hợp theo thứ tự bảng → constraint → index → seed → function → view → procedure/trigger → report → RBAC. Các file theo tên thành viên là quy ước bàn giao, chưa có trong nhánh nền.
-- Chạy script 05 trước trigger tính điểm. Seed có sẵn điểm chữ hợp lệ. Trên DB cũ dùng migration riêng, không nạp lại seed. Dùng `OUTPUT INSERTED.id INTO @changed` và đọc lại hàng sau trigger cho thao tác có trigger cùng loại. Tân đã áp dụng cho UPDATE dùng chung. Khánh phải xử lý INSERT enrollment trước khi kích hoạt trigger tính điểm, đặc biệt là insert_enrollment trong registration/confirmation/repository.py.
+- Mỗi bạn nộp SQL riêng theo loại, ví dụ `07_views_khanh.sql`, `08_procedures_triggers_thinh.sql` nếu có object tương ứng. Không định nghĩa lại object của bạn khác. Tích hợp theo thứ tự bảng → constraint → index → seed → function → view → procedure/trigger → report → RBAC. Xem danh sách script cần chạy trong [README](../README.md).
+- Chạy script 05 trước trigger tính điểm. Seed có sẵn điểm chữ hợp lệ. Trên DB cũ dùng migration riêng, không nạp lại seed. Dùng `OUTPUT INSERTED.id INTO @changed` và đọc lại hàng sau trigger cho thao tác có trigger cùng loại. Tân đã áp dụng cho UPDATE dùng chung. insert_enrollment trong registration/confirmation/repository.py cũng dùng OUTPUT INTO để tương thích trigger tính điểm.
 
 ## 2. Quy ước HTTP
 
@@ -17,7 +17,7 @@ POST tạo trả 201, DELETE trả 204 trống, GET/PATCH/complete trả 200. L�
 
 ## 3. Thịnh · Danh bạ, RBAC và SMTP trên nhánh tích hợp identity
 
-`GET /lecturers` cho tài khoản đăng nhập, nhận `q?`, limit, offset. Tìm theo tên, mã giảng viên, email, môn phụ trách. Trả một phần tử mỗi giảng viên Active, kể cả khi phụ trách nhiều môn. Mỗi item chỉ có các trường sau.
+`GET /lecturers` cho tài khoản đăng nhập, nhận `q?`, `sort?` (department mặc định, name hoặc code), limit, offset. Tìm theo tên, mã giảng viên, email, môn phụ trách. Trả một phần tử mỗi giảng viên Active, kể cả khi phụ trách nhiều môn. Nếu chưa phụ trách môn nào thì trả `courses: []`. Mỗi item chỉ có các trường sau.
 
 ~~~text
 PublicLecturer = {full_name: string, lecturer_code: string, email: string, department_name: string|null}
@@ -54,9 +54,9 @@ History = Grades + {enrollment_id, class_request_id, term_id, academic_year, sem
 
 Các field con chưa tồn tại trong Q07 là null. DTO đọc request hiện còn cho phép selected_at null để tương thích, DDL yêu cầu NOT NULL. Trí bàn giao `fn_StudentTermCredits(@student_id,@term_id)`, `sp_LockCourseRequestsByTerm`, `vw_StudentTranscript` và test hai connection tranh giới hạn 25. Khóa dòng Students trước khi kiểm tra, phối hợp với Khánh vì helper ghi hiện dùng XLOCK, HOLDLOCK. Vượt 25 trả 409 CREDIT_LIMIT_EXCEEDED. Kiểm tra cả khi chọn và khóa.
 
-## 5. Khánh · CRUD lớp đã có, phần mở rộng và điểm chờ backend
+## 5. Khánh · Đăng ký lớp và điểm
 
-- `GET /offerings/{offering_id}/classes` giữ `Page<OfferingClass>` §6.4 theo day_of_week, start_time, id. `GET /student/class-requests` nhận term_id?, q?, term?, limit, offset. q hiện chỉ tìm theo mã và tên học phần. Khánh bổ sung điều kiện theo lớp và test. Trả `Page<ClassRequest + {class_code, term_id}>`. FE nhóm theo Q07 Locked để có cả học phần chưa chọn lớp.
+- `GET /offerings/{offering_id}/classes` giữ `Page<OfferingClass>` §6.4 theo day_of_week, start_time, id. `GET /student/class-requests` nhận term_id?, q?, term?, sort?, limit, offset. q tìm theo mã lớp, mã hoặc tên học phần. Trả `Page<ClassRequest + {class_code, term_id}>`. FE nhóm theo Q07 Locked để có cả học phần chưa chọn lớp.
 - `POST /student/class-requests` nhận {course_request_id,class_id}, `PATCH /student/class-requests/{id}` nhận {class_id}, trả ClassRequest. DELETE cùng URL chỉ khi Selected. Hết class_reg_end, FastAPI chốt theo selected_at, id tăng dần, giữ Selected nếu hết chỗ. POST và PATCH trả 409 SCHEDULE_CONFLICT nếu trùng lớp nháp khác hoặc enrollment chưa Dropped cùng kỳ.
 - `GET /lecturer/classes` nhận is_current=true|false, term_id?, q?, limit, offset. Trả `Page<Assignment>` gồm cả lớp trống của người gọi. `GET /lecturer/classes/{id}/students` trả `Page<RosterRow>`, theo §5 Q09. Không lấy nháp. Sĩ số vẫn tính Dropped theo BR-15.
 - `PATCH /lecturer/enrollments/{id}/grade` nhận ít nhất một trong progress_score?, final_score? (0–10, tối đa hai chữ số thập phân, null xóa, bỏ qua giữ nguyên). Từ chối letter_grade từ client. `POST /lecturer/enrollments/{id}/complete` không body. Cả hai trả Enrollment sau ghi. 403 FORBIDDEN nếu không phụ trách lớp, 409 GRADE_INCOMPLETE khi thiếu điểm, 409 ENROLLMENT_COMPLETED khi sửa điểm đã chốt. Complete lặp trả enrollment cũ sau kiểm tra quyền.
@@ -85,4 +85,4 @@ Khánh bàn giao `vw_ClassOccupancy`, `sp_LockClassRequest` với OUTPUT enrollm
 
 - Kiểm tra OpenAPI và chạy [bộ test nền](../README.md) trên CEM_Courses_Test trống. Hai test deadline kiểm tra tự chốt, trùng lịch, chỗ cuối, quét lặp và khóa điều phối qua hai connection.
 - Chạy [bộ kiểm thử đồng thời](CLASS_REGISTRATION.md) riêng trên CEM_Registration_Test có schema mới. Không dùng DB cũ thiếu is_current hoặc các cột thời gian.
-- Backend đã chặn vượt 25 tín chỉ khi chọn và khi chốt. Các API danh bạ, lớp giảng dạy, roster và ghi điểm ở mục 3 và 5 là contract bàn giao, chưa có trong OpenAPI của nhánh này.
+- Backend đã chặn vượt 25 tín chỉ khi chọn và khi chốt. Các API danh bạ, lớp giảng dạy, roster và ghi điểm ở mục 3 và 5 đã có trong OpenAPI.
