@@ -61,11 +61,8 @@ For a fresh local database, run the following in one SQLCMD session from the rep
 :r database/script/04_indexes.sql
 :r database/script/05_data.sql
 :r database/script/06_functions.sql
-:r database/script/06_functions_tri.sql
 :r database/script/07_views.sql
-:r database/script/07_views_tri.sql
 :r database/script/08_procedures_triggers.sql
-:r database/script/08_procedures_triggers_tri.sql
 :r database/script/09_reports_analytics.sql
 ```
 
@@ -73,13 +70,13 @@ For SQL Server 2017+ use compatibility level 110 or higher for the analytics vie
 
 #### Existing local database
 
-If the database already has the term windows and course weights, check the three registration objects before starting FastAPI. Apply any missing scripts in order to that database only. Do not rerun the seed or the column migration on an up-to-date schema.
+If the database already has the term windows and course weights, check the three registration objects before starting FastAPI. Run only the missing CREATE OR ALTER batches in the consolidated scripts below, in order, on that database. Do not rerun the seed or the column migration on an up-to-date schema.
 
 | Object | Script |
 | --- | --- |
-| dbo.fn_StudentTermCredits | database/script/06_functions_tri.sql |
-| dbo.vw_StudentTranscript | database/script/07_views_tri.sql |
-| dbo.sp_LockCourseRequestsByTerm | database/script/08_procedures_triggers_tri.sql |
+| dbo.fn_StudentTermCredits | database/script/06_functions.sql |
+| dbo.vw_StudentTranscript | database/script/07_views.sql |
+| dbo.sp_LockCourseRequestsByTerm | database/script/08_procedures_triggers.sql |
 
 Missing objects can cause HTTP 500 on course requests (also loaded by Course offerings) or history, or prevent deadline confirmation.
 
@@ -88,7 +85,7 @@ Missing objects can cause HTTP 500 on course requests (also loaded by Course off
 1. Take a full backup and verify that it restores to a separate test database. Stop writers during the upgrade. Keep the old application and backup until verification is complete.
 2. Do not rerun 01–05. Review [the upgrade script](database/migrations/001_term_windows_course_weights.sql) against the old DDL. In a local copy set @current_term_id to a verified existing ID or set @close_all=1 to deliberately leave no current term. Supply one approved weight pair per course_code in #CourseWeights, including inactive and graded courses. No fallback weights are assigned.
 3. Run the whole migration batch once in the target database, outside any other transaction. It checks the mapping, backfills nullable columns, converts them to NOT NULL without defaults, and installs checks and indexes. A missing mapping aborts the upgrade. Existing grades and request states stay unchanged. Compare historical grades with the approved mapping and investigate differences separately.
-4. Apply 06–09 in the order listed above, including the `_tri` files. Check that `SELECT * FROM dbo.vw_IntegrityIssues` returns no rows. Verify the selected term before enabling the new application. Both windows start closed on upgraded databases. Without a current term every term matches the history filter. Configure the intended dates in **Terms** using Vietnam time.
+4. Apply 06–09 in the order listed above. Check that `SELECT * FROM dbo.vw_IntegrityIssues` returns no rows. Verify the selected term before enabling the new application. Both windows start closed on upgraded databases. Without a current term every term matches the history filter. Configure the intended dates in **Terms** using Vietnam time.
 5. On failure after commit, stop writes, restore the verified backup to an isolated database and validate it before switching back to the previous app. Never use the demo seed as recovery.
 
 ### 2. Backend
@@ -141,7 +138,7 @@ GET /api/v1/manager/reports/{report} requires a Manager token and term_id. All r
 
 ### Tests
 
-From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, applies scripts 02–09, including the `_tri` files, in a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
+From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, applies scripts 02–09, in a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
 
 ```powershell
 $env:DB_SERVER = '.\SQLEXPRESS'

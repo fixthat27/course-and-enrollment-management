@@ -1,4 +1,4 @@
-"""Opt in only on a disposable local CEM_Registration_Test database with scripts 02–05 applied.
+"""Opt in only on a disposable local CEM_Registration_Test database with scripts 02–09 applied.
 
 The two workers must see committed rows. Each test uses a fresh term and leaves its data
 for inspection. No database creation, reset or teardown is performed here.
