@@ -146,7 +146,7 @@ Bỏ chọn một request `Selected` là xóa dòng, không có trạng thái Ca
 #### E. Điểm và lịch sử học tập
 
 - **BR-18:** Lecturer được phân công chỉ cập nhật điểm của enrollment thuộc lớp mình. `progress_score` và `final_score` nếu có nằm trong [0,10]; NULL nghĩa là chưa có điểm, không phải 0.
-- **BR-19:** Manager chỉ đặt progress_weight và final_weight khi tạo học phần. Cả hai bắt buộc, không DEFAULT. Service và trigger set-based chặn thay đổi ngay sau khi tạo, kể cả khi chưa có điểm hoặc không có kỳ hiện tại (409 RESOURCE_IN_USE). Muốn đổi tỷ lệ phải xóa và tạo lại học phần. Chỉ được xóa nếu chưa có tham chiếu. Điểm tổng = progress_score × progress_weight + final_score × final_weight. Thiếu một thành phần thì letter_grade=NULL. Xét các ngưỡng giảm dần trên điểm chưa làm tròn, 9.5 → A+, 8.5 → A, 8 → B+, 7 → B, 6.5 → C+, 5.5 → C, 5 → D+, 4 → D, dưới 4 → F. Khánh phụ trách scalar functions và trigger AFTER INSERT, UPDATE set-based. Không nhận letter_grade từ client. Lưu điểm trước khi Complete vì CK_StudentEnrollments_Completed chạy trước AFTER. Chỉ chốt khi đủ ba trường, không sửa điểm Completed.
+- **BR-19:** Manager chỉ đặt progress_weight và final_weight khi tạo học phần. DDL bắt buộc cả hai và không có DEFAULT. Khi tạo mới, API điền 0.50 và 0.50 nếu bỏ qua cả hai, trả 422 nếu chỉ truyền một trọng số. Service và trigger set-based chặn thay đổi ngay sau khi tạo, kể cả khi chưa có điểm hoặc không có kỳ hiện tại (409 RESOURCE_IN_USE). Muốn đổi tỷ lệ phải xóa và tạo lại học phần. Chỉ được xóa nếu chưa có tham chiếu. Điểm tổng = progress_score × progress_weight + final_score × final_weight. Thiếu một thành phần thì letter_grade=NULL. Xét các ngưỡng giảm dần trên điểm chưa làm tròn, 9.5 → A+, 8.5 → A, 8 → B+, 7 → B, 6.5 → C+, 5.5 → C, 5 → D+, 4 → D, dưới 4 → F. Khánh phụ trách scalar functions và trigger AFTER INSERT, UPDATE set-based. Không nhận letter_grade từ client. Lưu điểm trước khi Complete vì CK_StudentEnrollments_Completed chạy trước AFTER. Chỉ chốt khi đủ ba trường, không sửa điểm Completed.
 - **BR-20:** Lịch học, roster, lịch sử và báo cáo điểm lấy từ enrollment chính thức qua class request, course request, class, offering, course, term và hồ sơ. `StudentEnrollments` không có enrolled_at; nếu cần thời điểm xác nhận đăng ký, dùng `StudentClassRequests.locked_at` theo BR-14. Không dùng selected_at thay cho thời điểm đăng ký thành công.
 
 ## 3. Kiến trúc và luồng xử lý
@@ -676,9 +676,11 @@ Response 200:
 {
   "email": "student@example.edu.vn", "password": "example-password",
   "full_name": "Nguyen Van A", "dob": null, "gender": null, "role": "Student",
-  "profile": {"student_code": "SV001", "department_id": 1, "admission_year": 2025}
+  "profile": {"department_id": 1}
 }
 ```
+
+Khi tạo Student, mặc định tài khoản Active, bậc học Undergraduate và năm nhập học là năm hiện tại ở Việt Nam. Có thể bỏ qua profile. Nếu thiếu student_code, backend cấp mã SV + năm nhập học + 5 chữ số tăng dần từ 00001 theo năm, dưới khóa trong transaction tạo tài khoản. API vẫn nhận mã tường minh từ client cũ. Lecturer và Manager cần mã hồ sơ tương ứng. Bấm ảnh hoặc tên ở góc phải để xem hồ sơ từ GET /auth/me.
 
 Response 201: user như login (không có token) và profile gồm `user_id`, `student_code`, `department_id`, `admission_year`. Với Lecturer, profile gồm `lecturer_code`, `department_id`; Manager gồm `manager_code`. Server sinh Users.id, trạng thái Active và password_hash. PATCH chỉ sửa trường được whitelist, không đổi role/id; profile phải khớp role. 409 DUPLICATE_EMAIL hoặc DUPLICATE_CODE nếu trùng.
 
@@ -689,12 +691,16 @@ Các trường request create (PATCH nhận tập con các trường được ph
 | Resource | Request body | Validation |
 | --- | --- | --- |
 | departments | name, email? | name bắt buộc và unique |
-| courses | course_code, title, description?, credit, department_id, progress_weight, final_weight, status? | hai trọng số theo BR-19, code unique, credit 1–5, department tồn tại |
+| courses | course_code, title, description?, credit, department_id, progress_weight?, final_weight?, status? | tạo Active, hai trọng số theo BR-19, code unique, credit 1–5, department tồn tại |
 | terms | academic_year, semester, is_current?, course_reg_start?, course_reg_end?, class_reg_start?, class_reg_end? | cặp kỳ duy nhất, kiểm tra cửa sổ sau khi ghép PATCH với dòng đã khóa |
 | offerings | course_id, term_id, status? | course Active khi tạo; cặp duy nhất |
 | classes | offering_id, class_code, lecturer_id, room, day_of_week, start_time, end_time, capacity, status? | offering hợp lệ, mã lớp unique toàn bảng, Lecturer Active có participation, lịch hợp lệ, capacity 1–800 |
 
-Manager PATCH /manager/terms/{id} với {"is_current":true} để đổi kỳ nguyên tử. false chỉ bỏ cờ của kỳ được chọn. Datetime đầu vào cần múi giờ, UI nhập Asia/Ho_Chi_Minh, DB lưu UTC. Gửi cả hai giá trị null để đóng một cửa sổ. PATCH ở cả hai API chỉ chấp nhận trọng số trùng giá trị gốc. Nếu thay đổi, từ chối toàn bộ yêu cầu với 409 RESOURCE_IN_USE. Cả POST /courses legacy và POST /manager/courses đều yêu cầu hai trọng số.
+Manager PATCH /manager/terms/{id} với {"is_current":true} để đổi kỳ nguyên tử. false chỉ bỏ cờ của kỳ được chọn. Datetime đầu vào cần múi giờ, UI nhập Asia/Ho_Chi_Minh, DB lưu UTC. Gửi cả hai giá trị null để đóng một cửa sổ. PATCH ở cả hai API chỉ chấp nhận trọng số trùng giá trị gốc. Nếu thay đổi, từ chối toàn bộ yêu cầu với 409 RESOURCE_IN_USE. POST /courses và POST /manager/courses tạo học phần Active, mặc định 50/50 nếu bỏ qua cả hai trọng số.
+
+POST /manager/terms chỉ nhận cặp (academic_year, semester) lớn hơn kỳ hiện tại khi có kỳ hiện tại. UI tạo kỳ dùng ngày bắt đầu và ngày kết thúc học phần tính trọn ngày ở UTC+7, gửi mốc đóng là 00:00 ngày tiếp theo. Đăng ký lớp dùng ngày và giờ với phút 00, 15, 30 hoặc 45, giây bằng 0. PATCH không tự làm tròn các mốc cũ.
+
+Tạo hoặc đổi lịch lớp theo [khung giờ HUST](https://ctt.hust.edu.vn/DisplayWeb/DisplayBaiViet?baiviet=33321), chọn tiết đầu và tiết cuối trong cùng kíp (1–6, 7–12, 13–14). Giữ nguyên giờ lớp cũ khi sửa trường khác. Kiểm tra BR-06/07 và khóa giảng viên khi tạo, đổi phân công, chuyển offering hay đổi lịch. Trùng giờ với lớp khác cùng giảng viên, kỳ và ngày trả 409 SCHEDULE_CONFLICT, hai khoảng nối tiếp hợp lệ.
 
 Theo quyết định ngày 21/12/2026, `POST /manager/classes` bắt buộc có `lecturer_id` ngay khi tạo theo BR-06. Đổi giảng viên qua PUT assignment riêng, không gửi `lecturer_id` trong PATCH. Dấu `?` nghĩa là optional; các cột nullable có thể nhận null. Create trả 201 với bản ghi đã tạo và id; PATCH trả 200 với bản ghi mới. Không cho phép đổi FK đã có dữ liệu phụ thuộc theo BR-16. Các trường không nullable hoặc immutable không nhận null.
 
@@ -803,7 +809,9 @@ Các endpoint list dùng envelope ở 6.1. Các field dưới đây là output t
 
 Các route tương thích `GET /courses` và `GET /courses/offerings` giữ dạng mảng JSON. Catalog sắp theo ID. Không còn bộ lọc exact lecturer_name. Giữ tên giảng viên trong response lịch học và trường lecturer trong payload ghi legacy. Offering của Student lấy từ vw_CurrentCourseOfferings (kỳ hiện tại, Active/Open), ưu tiên khoa của Student đăng nhập, khoa NULL cuối, tiếp theo course_name ASC và id. Lecturer thấy cùng phạm vi theo tên môn và id. Manager tra được tất cả kỳ. Các filter LIKE nhận văn bản literal, escape %, _ và [.
 
-GET /terms và /manager/terms hỗ trợ term, is_current, sort=academic_year (mặc định) hoặc semester, sắp giảm dần theo khóa chính rồi khóa còn lại và id ổn định. GET /manager/courses nhận q, inactive_only. GET /manager/offerings và /manager/classes nhận q, archive (chỉ khác Open), is_current. Lớp sắp theo department_name ASC, class_code, id. Archive của Manager còn hiển thị tất cả trạng thái Users và kỳ is_current=0.
+GET /terms và /manager/terms hỗ trợ term, is_current, sort=academic_year (mặc định) hoặc semester, sắp giảm dần theo khóa chính rồi khóa còn lại và id ổn định. GET /manager/courses nhận q, inactive_only. GET /manager/offerings và /manager/classes nhận q, archive, is_current. Lớp sắp theo department_name ASC, class_code, id.
+
+Các danh sách Manager dùng archive=true cho Old records, false cho phần còn lại và bỏ qua để xem tất cả. GET /terms và /manager/terms so sánh (academic_year, semester) với kỳ hiện tại, chỉ kỳ nhỏ hơn là cũ. Khi không có kỳ hiện tại, không tự suy diễn kỳ đã qua. Offering và lớp thuộc kỳ cũ hoặc có trạng thái khác Open ở lớp tương ứng hay offering, hoặc có học phần Inactive, thuộc Old records. Kỳ tương lai vẫn hiển thị ở màn hình quản lý. GET /manager/users đưa tài khoản khác Active vào Old records. Với catalog, inactive_only=true lấy Inactive và false lấy Active. Báo cáo theo kỳ và lịch sử Student vẫn truy vấn được dữ liệu cũ theo contract riêng.
 
 GET chi tiết, POST và PATCH trả về một object có cùng các trường như mỗi phần tử trong mảng. `class_count` tính tất cả lớp của offering, kể cả lớp đã đóng, và bằng 0 với offering chưa có lớp.
 
@@ -911,7 +919,7 @@ Seed mới có 37 Student, 6 Lecturer, 3 Manager, 20 Course, 3 Term, 40 offering
 | T26 | Q25 kiểm tra bất thường trên seed chuẩn | 0 dòng |
 | T27 | Request `selected_at` NULL; status Cancelled; Selected có `locked_at`; Locked thiếu `locked_at` hoặc `locked_at < selected_at` (cả hai bảng request) | DDL từ chối |
 | T28 | Chuyển kỳ, bỏ cờ, cặp cửa sổ thiếu hoặc đảo, đổi UTC+7 | Đúng tối đa một kỳ, ngày sai bị từ chối, không ghi đè trạng thái khác |
-| T29 | Trọng số thiếu, sai tổng, sửa ngay sau khi tạo hoặc sau khi có điểm, UPDATE nhiều dòng | 422/409 hoặc DDL từ chối, không sửa một phần |
+| T29 | Thiếu một trọng số, sai tổng, sửa ngay sau khi tạo hoặc sau khi có điểm, UPDATE nhiều dòng | 422/409 hoặc DDL từ chối, không sửa một phần |
 | T30 | Hết hạn, tranh mốc 25 tín chỉ | 409 khi Student ghi quá hạn. Tự chốt theo hai đợt, giữ nháp khi hết chỗ |
 | T31 | Báo cáo có lớp trống, NULL, điểm 0, đồng hạng | Giữ lớp trống, không đếm trùng, tính trên toàn kỳ trước phân trang |
 
@@ -951,7 +959,7 @@ Test đồng thời T14 phải dùng hai connection/session thực tế, không 
 | DDL không có UNIQUE `StudentClassRequests.course_request_id` và `StudentEnrollments.class_request_id`; có cột dư `student_id`, `course_request_id` | Service khóa course request cha và kiểm tra trước khi ghi (BR-12, BR-14); Q25 phát hiện dữ liệu lệch. Nếu muốn DB tự bảo vệ, cần đề xuất thêm UNIQUE riêng và được duyệt. |
 | Quy trình chuyển sang Studying, Dropped và ngữ nghĩa Ongoing, Close chưa có | Giữ Proposed; API không tạo các giá trị này. Đã chốt Dropped vẫn chiếm chỗ (BR-15). |
 | Quản lý participation trong demo | Manager quản lý; bảng chỉ lưu quan hệ, không lưu trạng thái hoặc lịch sử phê duyệt. |
-| Cửa sổ và khóa cấp kỳ | Hai cặp UTC theo Terms. Không suy ra cờ khóa cấp Student/term. Chờ enforcement ở registration. |
+| Cửa sổ và khóa cấp kỳ | Hai cặp UTC theo Terms. Không suy ra cờ khóa cấp Student/term. Kiểm tra hạn khi ghi và tự chốt sau hạn. |
 | Chọn lớp có giữ chỗ hay không | Demo chọn không giữ chỗ, chỉ khóa lớp mới tạo enrollment; cần thống nhất với yêu cầu thực tế. |
 | UNIQUE giới hạn một class request/course request và một enrollment/class request | Đổi lớp bằng update trước khóa; chưa hỗ trợ lưu lịch sử đổi/hủy/đăng ký lại. |
 | Đăng ký đồng thời, sửa capacity và trùng lịch | Transaction và khóa dữ liệu nhất quán, test concurrency. |
