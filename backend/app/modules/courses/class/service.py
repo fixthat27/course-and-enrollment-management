@@ -126,5 +126,5 @@ def delete_course_class(class_id: int) -> bool:
         return repository.delete_course_class(class_id)
 
 
-def list_page(limit, offset):
-    return repository.list_page(limit, offset)
+def list_page(limit, offset, q=None, archive=False, is_current=None):
+    return repository.list_page(limit, offset, q, archive, is_current)

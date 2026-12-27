@@ -1,36 +1,45 @@
+from datetime import datetime, timezone
+
 from . import repository
 from .schemas import TermBase, TermUpdate
-from app.shared.exceptions import integrity_errors
+from app.shared.database.transaction import retry_deadlocks, transaction_cursor
+from app.shared.exceptions import CommandError, integrity_errors
 from app.shared.validations import validated_payload
 
 
-def list_terms() -> list[dict]:
-    """List academic terms in ID order."""
-    return repository.get_all_terms()
-
-
-def get_term(term_id: int) -> dict | None:
-    """Find an academic term by ID."""
+def get_term(term_id):
     return repository.get_term_by_id(term_id)
 
 
-def create_term(term_data) -> dict:
-    """Create a unique academic year and semester pair."""
-    with integrity_errors("Term already exists"):
-        return repository.create_term(validated_payload(TermBase, term_data))
+@retry_deadlocks
+def _save(term_id, changes):
+    with integrity_errors("Term already exists"), transaction_cursor() as cursor:
+        previous = repository.locked_term(cursor, term_id) if term_id else {}
+        if previous is None:
+            return None
+        values = {key: value.astimezone(timezone.utc).replace(tzinfo=None) if isinstance(value, datetime) else value
+                  for key, value in changes.items()}
+        effective = {**previous, **values}
+        for phase in ("course", "class"):
+            start = effective[f"{phase}_reg_start"]
+            end = effective[f"{phase}_reg_end"]
+            if (start is None) != (end is None) or (start is not None and end <= start):
+                raise CommandError(f"Provide both {phase} boundaries with end after start, or clear both")
+        return repository.save_term(cursor, term_id, values)
 
 
-def update_term(term_id: int, changes: dict) -> dict | None:
-    """Patch the supplied academic year or semester."""
-    with integrity_errors("Term already exists"):
-        return repository.update_term(term_id, validated_payload(TermUpdate, changes, patch=True))
+def create_term(term_data):
+    return _save(None, validated_payload(TermBase, term_data))
 
 
-def delete_term(term_id: int) -> bool:
-    """Delete an unreferenced term, returning False for a missing ID."""
+def update_term(term_id, changes):
+    return _save(term_id, validated_payload(TermUpdate, changes, patch=True))
+
+
+def delete_term(term_id):
     with integrity_errors(deleting=True):
         return repository.delete_term(term_id)
 
 
-def list_page(limit, offset):
-    return repository.list_page(limit, offset)
+def list_page(limit, offset, sort="academic_year", is_current=None, term=None):
+    return repository.list_page(limit, offset, sort, is_current, term)

@@ -1,5 +1,5 @@
-import { api } from "./api.js";
-import { button, element, field, notice, numericId, roles, statuses, submitOnce } from "./ui.js";
+import { api, choices } from "./api.js";
+import { button, element, field, notice, roles, statuses, submitOnce } from "./ui.js";
 
 export async function accountForm(root, id, signal, back) {
   let account;
@@ -10,6 +10,12 @@ export async function accountForm(root, id, signal, back) {
       if (!signal.aborted) root.replaceChildren(notice(error.message, true), button("Back", () => back()));
       return;
     }
+  }
+  let departments;
+  try { departments = await choices("/departments", signal); }
+  catch (error) {
+    if (!signal.aborted) root.replaceChildren(notice(error.message, true), button("Back", () => back()));
+    return;
   }
   const form = element("form", "panel");
   const accountGrid = element("div", "form-grid");
@@ -37,7 +43,13 @@ export async function accountForm(root, id, signal, back) {
     const selected = form.elements.role.value;
     const key = selected.toLowerCase() + "_code";
     profileGrid.replaceChildren(field(key, selected + " code", { required: true, maxLength: 20, value: profile[key] }));
-    if (selected !== "Manager") profileGrid.append(field("department_id", "Department ID", { ...numericId, value: profile.department_id }));
+    if (selected !== "Manager") {
+      const item = field("department_id", "Department", { options: [""] });
+      const select = item.querySelector("select");
+      for (const d of departments) select.add(new Option(d.name, d.id));
+      select.value = profile.department_id ?? "";
+      profileGrid.append(item);
+    }
     if (selected === "Student") profileGrid.append(
       field("admission_year", "Admission year", { type: "number", min: 1956, max: new Date().getFullYear(), value: profile.admission_year }),
       field("profile_status", "Study level", {
@@ -58,7 +70,7 @@ export async function accountForm(root, id, signal, back) {
     for (const input of profileGrid.querySelectorAll("input,select")) {
       const key = input.name === "profile_status" ? "status" : input.name;
       let value = input.value || null;
-      if (value !== null && input.type === "number") value = Number(value);
+      if (value !== null && (input.type === "number" || key === "department_id")) value = Number(value);
       if (id ? value !== (profile[key] ?? null) : value !== null) changes[key] = value;
     }
     if (Object.keys(changes).length) body.profile = changes;
@@ -70,7 +82,7 @@ export async function accountForm(root, id, signal, back) {
     message.replaceChildren(notice("Saving account…"));
     try {
       const saved = await api(id ? "/manager/users/" + id : "/manager/users", { method: id ? "PATCH" : "POST", body, signal });
-      if (!signal.aborted) back("Saved account #" + saved.id + " · " + saved.full_name);
+      if (!signal.aborted) back("Saved account · " + saved.full_name);
     } catch (error) {
       if (!signal.aborted) message.replaceChildren(notice(error.message, true));
     }

@@ -4,7 +4,7 @@ from fastapi import Query, status
 
 from . import service
 from .schemas import (
-    CourseCreate, CourseResponse, CourseUpdate, ManagerCourseCreate, ManagerCourseResponse, ManagerCourseUpdate,
+    PublicLecturer, CourseCreate, CourseResponse, CourseUpdate, ManagerCourseCreate, ManagerCourseResponse, ManagerCourseUpdate,
 )
 from app.shared.types import QueryId
 from app.shared.http import Account, MANAGER, Page, Paging, RecordId, catalog_router, require_found
@@ -22,11 +22,10 @@ def get_courses(
     course_code: Annotated[str | None, Query(max_length=255, description="Course code")] = None,
     course_title: Annotated[str | None, Query(max_length=255, description="Course title")] = None,
     department_name: Annotated[str | None, Query(max_length=255, description="Department name")] = None,
-    lecturer_name: Annotated[str | None, Query(max_length=255, description="Exact lecturer's name")] = None,
 ):
-    """List courses by text, department or lecturer participation, across all terms."""
+    """List courses by text or department, across all terms."""
     return service.list_courses(
-        course_code, course_title, department_name, lecturer_name,
+        course_code, course_title, department_name,
         active_only=user["role"].casefold() != "manager", q=q, department_id=department_id,
     )
 
@@ -61,8 +60,8 @@ def delete_course(course_id: RecordId):
 
 
 @manager_router.get("", response_model=Page[ManagerCourseResponse])
-def list_managed_courses(page: Paging):
-    return service.list_page(*page)
+def list_managed_courses(page: Paging, q: str | None = None, inactive_only: bool = False):
+    return service.list_page(*page, q, inactive_only)
 
 
 @manager_router.get("/{course_id}", response_model=ManagerCourseResponse)
@@ -78,3 +77,8 @@ def create_managed_course(payload: ManagerCourseCreate):
 @manager_router.patch("/{course_id}", response_model=ManagerCourseResponse)
 def update_managed_course(course_id: RecordId, payload: ManagerCourseUpdate):
     return require_found(service.update_course(course_id, payload.model_dump(exclude_unset=True)), "Course")
+
+
+@router.get("/{course_id}/lecturers", response_model=Page[PublicLecturer])
+def course_lecturers(course_id: RecordId, user: Account, page: Paging):
+    return require_found(service.eligible_lecturers(course_id, user, *page), "Course")

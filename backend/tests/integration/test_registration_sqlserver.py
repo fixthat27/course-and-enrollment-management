@@ -35,9 +35,13 @@ def term():
 def new_term():
     with transaction_cursor() as cursor:
         assert cursor.execute("SELECT DB_NAME()").fetchval() == DB_NAME
+        cursor.execute("UPDATE dbo.Terms SET is_current=0 WHERE is_current=1")
         return cursor.execute("""
-            INSERT INTO dbo.Terms (academic_year, semester) OUTPUT INSERTED.id
-            SELECT MAX(academic_year) + 1, 1 FROM dbo.Terms WITH (UPDLOCK, HOLDLOCK)
+            INSERT INTO dbo.Terms (academic_year, semester, is_current, course_reg_start,course_reg_end,
+                                   class_reg_start,class_reg_end) OUTPUT INSERTED.id
+            SELECT MAX(academic_year) + 1, 1, 1, DATEADD(day,-1,SYSUTCDATETIME()), DATEADD(day,1,SYSUTCDATETIME()),
+                   DATEADD(day,-1,SYSUTCDATETIME()), DATEADD(day,1,SYSUTCDATETIME())
+            FROM dbo.Terms WITH (UPDLOCK, HOLDLOCK)
         """).fetchval()
 
 
@@ -183,11 +187,16 @@ def test_capacity_reduction_competes_with_lock(term):
 @pytest.mark.parametrize("day,start,conflict", [(2, "08:59", True), (2, "09:00", False), (3, "08:00", False)])
 def test_simultaneous_schedule_checks(term, day, start, conflict):
     a, b = offering(term), offering(term, 2)
-    first = select(9, term, a, section(a))
-    second = select(9, term, b, section(b, day=day, start=start, end="11:00", lecturer=5))
-    results = race(lambda: lock_class_request(9, first), lambda: lock_class_request(9, second))
+    first, second = section(a), section(b, day=day, start=start, end="11:00", lecturer=5)
+    ca, cb = create_course_request(9, a), create_course_request(9, b)
+    lock_course_requests(9, term)
+    results = race(lambda: classes.create_class_request(9, ca["id"], first),
+                   lambda: classes.create_class_request(9, cb["id"], second))
     assert results.count("SCHEDULE_CONFLICT") == int(conflict)
-    assert state(first)[2] + state(second)[2] == 2 - int(conflict)
+    for item in results:
+        if isinstance(item, dict):
+            lock_class_request(9, item["id"])
+            assert state(item["id"])[2] == 1
 
 
 def test_concurrent_selection_has_only_one_child(term):

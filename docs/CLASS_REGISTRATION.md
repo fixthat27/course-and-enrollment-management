@@ -1,15 +1,14 @@
 # Đăng ký lớp học
 
-Phạm vi FR-08, FR-09, BR-12–17, Q04 và Q10 của đặc tả 1.2. Student tự xác nhận từng lớp. Không có bước Manager duyệt hoặc khóa tự động theo ngày.
+Phạm vi FR-08, FR-09, BR-12–17, Q04 và Q10 của đặc tả 1.2. FastAPI tự xác nhận khi hết hạn từng đợt, quét lúc khởi động và sau mỗi 10 giây. Cần giữ kỳ hiện tại đến khi chốt xong.
 
 ## Kiểm tra qua UI
 
-1. Dùng Student có course request `Locked` chưa chọn lớp. Mở **Course requests** và chọn **Choose class**. Danh sách hiển thị lịch, giảng viên, phòng và số chỗ tại thời điểm đọc.
-2. Chọn **Select**. Request chuyển sang `Selected`, chưa giữ chỗ. Dùng **Change → Switch** để đổi trong cùng offering hoặc **Remove** để bỏ lựa chọn. Course request vẫn khóa.
-3. Chọn **Lock class** và xác nhận. Nếu thành công, kiểm tra **History and grades**. Nếu lớp đầy hoặc trùng lịch, lựa chọn vẫn là `Selected`. Tải lại danh sách để chọn lớp khác.
-4. Màn hình **Class requests** cũng cho phép đổi, bỏ và khóa các lựa chọn đang ở trạng thái `Selected`.
-
-Seed hiện có một lớp mỗi offering. Các request đã khóa và có enrollment. Để thử đổi lớp, dùng Student mới và chuẩn bị hai lớp Open trong cùng offering trên database test.
+1. Đăng nhập demo45@example.org. Chọn IT3011 và IT3020 trong **Course offerings**. **Course requests** chỉ xem và bỏ lựa chọn. Đợi hết hạn đăng ký học phần và trạng thái Locked.
+2. Trong **Class requests**, mỗi học phần Locked có một khung. Chọn **Select** cho lớp Open còn chỗ. demo18@example.org đã có lựa chọn nháp. IT3011-02 trống, IT3011-03 còn một chỗ, IT3011-04 đầy trên seed ban đầu.
+3. Chọn IT3011-01 (07:00–09:30). IT3020-02 (08:00–09:30) bị chặn, IT3020-03 (09:30–11:00) hợp lệ. Đổi lớp bằng **Switch** sẽ cập nhật thời điểm ưu tiên. **Remove** bỏ lựa chọn.
+4. Đến hạn lớp, hệ thống xét theo selected_at rồi id tăng dần. Chỉ Locked có enrollment, hết chỗ giữ Selected. Lịch sử theo is_current=0.
+5. Backend đăng ký đã kiểm tra cửa sổ, còn chờ giới hạn tín chỉ. [Bàn giao chức năng và DTO](INTEGRATION_HANDOFF.md) mô tả các điểm cần tích hợp trước khi mở đăng ký thật.
 
 ## API
 
@@ -22,11 +21,10 @@ Các đường dẫn dưới đây có tiền tố `/api/v1` và yêu cầu bear
 | Chọn | POST /student/class-requests | course_request_id, class_id |
 | Đổi | PATCH /student/class-requests/{id} | class_id |
 | Bỏ | DELETE /student/class-requests/{id} | 204 khi thành công |
-| Xác nhận | POST /student/class-requests/{id}/lock | Không gửi body |
 
-Danh sách lớp theo mục 6.4, trả `items, total, limit, offset`. Student và Lecturer thấy lớp Open trong offering Open của course Active. Manager thấy cả lớp đóng. Lớp chưa có enrollment vẫn xuất hiện. Theo BR-15, số chỗ còn lại bằng capacity trừ tất cả enrollment của lớp, kể cả Dropped và Completed. Khi chọn, đổi hoặc khóa lớp đã đầy, API trả 409 CLASS_FULL. Số chỗ hiển thị chỉ phản ánh thời điểm đọc.
+Danh sách lớp theo mục 6.4, trả `items, total, limit, offset`. Student và Lecturer thấy lớp Open trong offering Open của course Active. Manager thấy cả lớp đóng. Lớp chưa có enrollment vẫn xuất hiện. Theo BR-15, số chỗ còn lại bằng capacity trừ tất cả enrollment của lớp, kể cả Dropped và Completed. Khi chọn hoặc đổi sang lớp đã đầy, API trả 409 CLASS_FULL. Nếu đến lúc tự chốt mới hết chỗ, request vẫn Selected, không có enrollment. Số chỗ hiển thị chỉ phản ánh thời điểm đọc.
 
-Khi khóa, service giữ khóa Student và dòng lớp trong một transaction, kiểm tra lại điều kiện và lịch trước khi ghi. BR-17 xét các enrollment Verified, Studying và Completed của chính Student trong cùng kỳ và cùng ngày. Hai ca nối tiếp hợp lệ. Thiếu lịch hoặc hai khoảng thời gian giao nhau trả 409 SCHEDULE_CONFLICT. Khóa thành công tạo một enrollment Verified theo DDL hiện tại. Gọi lại trả cùng enrollment, không kiểm tra lại xung đột với chính nó.
+Khi khóa, service giữ khóa Student và dòng lớp trong một transaction, kiểm tra lại điều kiện và lịch trước khi ghi. Khi chọn hoặc đổi, BR-17 xét cả lựa chọn Selected khác và các enrollment Verified, Studying và Completed của chính Student trong cùng kỳ và cùng ngày. Hai ca nối tiếp hợp lệ. Thiếu lịch hoặc hai khoảng thời gian giao nhau trả 409 SCHEDULE_CONFLICT. Khóa thành công tạo một enrollment Verified theo DDL hiện tại. Quét lại không tạo trùng enrollment, không kiểm tra lại xung đột với chính nó.
 
 ## Kiểm thử
 
@@ -36,7 +34,7 @@ Chạy trong thư mục `backend` với các dependency trong `requirements.txt`
 python -m pytest -q tests/unit
 ```
 
-Bộ integration cần SQL Server cục bộ, driver ODBC và database test riêng tên `CEM_Registration_Test` đã có schema và seed từ script 02–05. Dùng cấu hình kết nối test của dự án. Các test tạo term riêng, dùng Student 9 và 10, ghi dữ liệu thật và giữ lại dữ liệu để hai connection độc lập nhìn thấy các transaction đã commit. Không dùng database chung. Bộ test không tự tạo hoặc xóa database.
+Bộ integration cần SQL Server cục bộ, driver ODBC và database test riêng tên `CEM_Registration_Test` đã có schema và seed từ script 02–09. Dùng cấu hình kết nối test của dự án. Các test tạo term riêng, dùng Student 9 và 10, ghi dữ liệu thật và giữ lại dữ liệu để hai connection độc lập nhìn thấy các transaction đã commit. Không dùng database chung. Bộ test không tự tạo hoặc xóa database. Fixture new_term chuyển cờ kỳ hiện tại sang kỳ test mới và mở hai cửa sổ. Không chạy server tự chốt trên DB này trong lúc test.
 
 ```sh
 DB_SERVER=localhost DB_NAME=CEM_Registration_Test REGISTRATION_SQL_TESTS=1 python -m pytest -q tests/integration/test_registration_sqlserver.py

@@ -23,6 +23,12 @@ Hướng dẫn bắt buộc cho AI coding agent khi làm việc trong repository
 
 ## 4. Working protocol and approval gates
 
+### Phạm vi tích hợp đã chốt ngày 27/12/2026
+
+- Xem [contract bàn giao](docs/INTEGRATION_HANDOFF.md) và kiểm tra OpenAPI thực tế trước khi ghi nhận tiến độ. Tân quản lý DDL nền 02–09, migration, registry, courses, facility, reports, FE và docs. Thịnh quản lý identity, danh bạ giảng viên, RBAC và SMTP. Trí quản lý đăng ký học phần, lịch và lịch sử. Khánh quản lý đăng ký lớp, enrollment và tính điểm. Không tự làm thay module khác khi chưa được giao.
+- DB mới chạy 01–09. DB có dữ liệu dùng script nâng cấp riêng với mapping trọng số từng course_code và lựa chọn kỳ tường minh. Không chạy lại seed, tự backfill một tỷ lệ cố định hoặc ghi đè điểm lịch sử.
+- Không thêm Admin, fake clock, Manager accept, GradeAuditLogs hay audit trigger. Giữ trường lecturer cho lệnh ghi legacy. Bỏ lọc chính xác theo tên giảng viên. UI dùng nhãn nghiệp vụ, không yêu cầu nhập ID nội bộ.
+
 ### Before coding
 
 1. Đọc hướng dẫn, đặc tả và các file liên quan; kiểm tra `git status`, thay đổi chưa commit, cấu trúc repo và tests.
@@ -57,8 +63,8 @@ Một yêu cầu rõ ràng đã phê duyệt chính xác thay đổi là đủ; 
 | Students | id = PK/FK → Users.id; student_code, status |
 | Lecturers | id = PK/FK → Users.id |
 | Managers | id = PK/FK → Users.id |
-| Courses | department_id → Departments.id; credits |
-| Terms | academic_year, semester |
+| Courses | department_id → Departments.id, credits, progress_weight, final_weight |
+| Terms | academic_year, semester, is_current, course_reg_start/end, class_reg_start/end |
 | CourseOfferings | course_id, term_id (unique pair) |
 | CourseClasses | offering_id, lecturer_id → Lecturers.id (NOT NULL); class_code unique |
 | LecturersCourseParticipations | lecturer_id, course_id (unique pair) |
@@ -89,12 +95,14 @@ Các quy tắc dưới đây tóm tắt đặc tả 1.2; những chính sách c�
 ### Course and class registration
 
 - Phân biệt Courses (catalog), CourseOfferings (course mở theo term) và CourseClasses (lớp cụ thể).
+- Chỉ Manager chọn kỳ hiện tại qua sp_SetCurrentTerm. Tối đa một kỳ is_current=1. Cửa sổ riêng theo từng phase, cặp NULL là đóng, nếu có thời điểm thì start ≤ SYSUTCDATETIME() < end. Nhập/hiển thị Asia/Ho_Chi_Minh. Hết hạn trả 409 REGISTRATION_CLOSED cho thao tác ghi của Student. FastAPI tự chốt học phần theo kỳ và chốt lớp theo selected_at, id khi hết hạn tương ứng. Hết chỗ giữ Selected. Không có API Student khóa thủ công, không tự mở lại dữ liệu đã đóng. Lịch sử theo is_current=0.
+- Tổng Selected + Locked tối đa 25 tín chỉ mỗi Student/kỳ. Kiểm tra dưới khóa dòng Students cùng transaction, vượt trả 409 CREDIT_LIMIT_EXCEEDED.
 - Phase 1: tạo StudentCourseRequests Selected, khóa theo term thành Locked; chỉ bỏ chọn khi Selected. Không tự suy diễn đã khóa cả giai đoạn của một Student/term: schema không lưu trạng thái đó.
 - Phase 2: chỉ chọn lớp nếu course request của chính Student đã Locked; lớp thuộc đúng offering. Một course request có tối đa một class request. Chỉ đổi/xóa lựa chọn lớp khi Selected.
-- Theo chính sách demo đề xuất: lựa chọn lớp không giữ chỗ; khi khóa phải kiểm tra lại trạng thái Active/Open, quyền, offering, sức chứa và điều kiện lịch nếu đã duyệt. Không tạo enrollment trực tiếp từ frontend.
+- Lựa chọn lớp không giữ chỗ; khi khóa phải kiểm tra lại trạng thái Active/Open, quyền, offering, sức chứa và điều kiện lịch nếu đã duyệt. Không tạo enrollment trực tiếp từ frontend.
 - Khóa class request + ghi locked_at + tạo đúng một enrollment Verified là một transaction; rollback toàn bộ khi lỗi. Lock lặp trả enrollment đã có theo contract, không tạo trùng. Không sửa/xóa request Locked hoặc hủy enrollment sau khóa trong phạm vi demo.
 - Sĩ số = số enrollment mọi trạng thái qua class request (BR-15); Selected không chiếm chỗ; Completed và Dropped không giải phóng chỗ. Không cho giảm capacity dưới sĩ số. Không đổi quan hệ offering/course/term khi có dữ liệu phụ thuộc theo BR-16.
-- Nếu kiểm tra trùng lịch được duyệt: cùng term, cùng ngày, `new.start_time < old.end_time AND old.start_time < new.end_time`; hai ca nối tiếp không trùng. Kiểm tra đủ thông tin lịch trước khi khóa.
+- BR-17 kiểm tra khi chọn/đổi lớp với cả nháp khác và enrollment chưa Dropped, kiểm tra lại khi tự chốt lớp, cùng term, cùng ngày, `new.start_time < old.end_time AND old.start_time < new.end_time`; hai ca nối tiếp không trùng. Kiểm tra đủ thông tin lịch trước khi khóa.
 
 ### Transaction and concurrency
 
@@ -106,7 +114,7 @@ Các quy tắc dưới đây tóm tắt đặc tả 1.2; những chính sách c�
 
 - LecturersCourseParticipations chỉ là quan hệ lecturer-course, không phải lịch sử duyệt nguyện vọng, không có term/status. Theo demo đề xuất Manager quản lý participation.
 - Phân công lớp chỉ cho Lecturer Active có participation của course tương ứng; bảo vệ participation đang được sử dụng và lớp đã có enrollment theo BR-07.
-- Điểm progress_score/final_score trong [0,10] hoặc NULL (chưa có điểm, không phải 0). Không tự đặt công thức điểm chữ, GPA hoặc trọng số. Hoàn tất enrollment theo BR-19 và contract; không tự mở lại Completed.
+- Điểm progress_score/final_score trong [0,10] hoặc NULL (chưa có điểm, không phải 0). Hai trọng số DECIMAL(3,2) không DEFAULT, bắt buộc khi tạo, tổng 1.00. Manager chỉ đặt trọng số khi tạo học phần. Service và trigger set-based chặn mọi thay đổi sau đó, kể cả khi chưa có điểm. Chỉ xóa và tạo lại khi không có tham chiếu. Áp dụng công thức và ngưỡng BR-19, không nhận letter_grade từ client. PATCH điểm trước POST complete. Không tính GPA chính thức. Hoàn tất enrollment theo BR-19 và contract; không tự mở lại Completed.
 - Thời điểm xác nhận enrollment lấy từ StudentClassRequests.locked_at; không tự thêm enrolled_at.
 
 ## 7. API and security rules
@@ -154,6 +162,6 @@ Không dùng báo cáo dài để che việc chưa hoàn thành. Khi chỉ đư�
 
 ## 11. Out of scope by default
 
-Không tự triển khai học phí, tích hợp hệ thống trường, realtime notification, tự động xếp lịch toàn trường, lịch nhiều buổi, đồng giảng dạy, lịch sử duyệt nguyện vọng, cửa sổ đăng ký độc lập, hủy/đăng ký lại sau khóa, GPA chính thức hoặc kiến trúc phân tán. Đề xuất riêng nếu nhóm yêu cầu, không âm thầm mở rộng schema.
+Không tự triển khai học phí, tích hợp hệ thống trường, realtime notification, tự động xếp lịch toàn trường, lịch nhiều buổi, đồng giảng dạy, lịch sử duyệt nguyện vọng, cửa sổ ngoài hai cặp thời điểm của Terms, hủy/đăng ký lại sau khóa, GPA chính thức hoặc kiến trúc phân tán. Đề xuất riêng nếu nhóm yêu cầu, không âm thầm mở rộng schema.
 
 **Priority:** Correctness and data integrity > security and contract consistency > testability > simplicity > UI polish. Không đánh đổi tính đúng đắn hoặc bảo mật để demo nhanh.

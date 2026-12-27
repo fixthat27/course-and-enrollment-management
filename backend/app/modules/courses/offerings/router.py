@@ -22,6 +22,7 @@ def get_offerings(
     """Search offering details by course, department and term, including closed offerings for Managers."""
     return service.get_offerings(
         course_code, course_title, department_name, term, open_only=user["role"].casefold() != "manager",
+        student_id=user["id"] if user["role"].casefold() == "student" else None,
     )
 
 
@@ -31,7 +32,7 @@ def get_course_offering(course_offering_id: RecordId, user: Account):
     """Read one course offering by ID."""
     record = service.get_course_offering(course_offering_id)
     if record and user["role"].casefold() != "manager":
-        if record["status"] != "Open" or record["course_status"] != "Active":
+        if not record["is_current"] or record["status"] != "Open" or record["course_status"] != "Active":
             record = None
     return require_found(record, "Course offering")
 
@@ -59,5 +60,6 @@ def delete_course_offering(course_offering_id: RecordId):
 
 
 @manager_router.get("", response_model=Page[CourseOfferingResponse])
-def list_managed_offerings(page: Paging):
-    return service.list_page(*page)
+def list_managed_offerings(page: Paging, q: str | None = None, archive: bool = False,
+                         is_current: bool | None = None):
+    return service.list_page(*page, q, archive, is_current)

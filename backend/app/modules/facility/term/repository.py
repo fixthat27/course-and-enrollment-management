@@ -1,86 +1,97 @@
-"""SQL Server queries for facility term."""
+"""Term reads, UTC windows and transactional current-term selection."""
 
 from app.shared.database.rows import fetch_one_dict
-from app.shared.database.transaction import transaction
-from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
+from app.shared.repository import delete_row, fetch_one, fetch_page, update_row
 
 
-def get_all_terms() -> list[dict]:
-    """Read all academic years and semesters.
-
-    Args:
-        None.
-
-    Returns:
-        Term dictionaries ordered by ascending ID.
-    """
-    return fetch_all("SELECT id, academic_year, semester FROM dbo.Terms ORDER BY id")
-
-
-def get_term_by_id(term_id: int) -> dict | None:
-    """Read the academic year and semester for one term.
-
-    Args:
-        term_id: Term primary key.
-
-    Returns:
-        The term dictionary, or None.
-    """
-    return fetch_one("SELECT id, academic_year, semester FROM dbo.Terms WHERE id = ?", term_id)
+_FIELDS = ("academic_year", "semester", "course_reg_start", "course_reg_end", "class_reg_start", "class_reg_end")
+_SELECT = """
+    SELECT id, academic_year, semester, is_current, course_reg_start, course_reg_end,
+           class_reg_start, class_reg_end,
+           CASE WHEN is_current=1 AND course_reg_start <= SYSUTCDATETIME()
+                AND SYSUTCDATETIME() < course_reg_end THEN 1 ELSE 0 END AS course_reg_open,
+           CASE WHEN is_current=1 AND class_reg_start <= SYSUTCDATETIME()
+                AND SYSUTCDATETIME() < class_reg_end THEN 1 ELSE 0 END AS class_reg_open
+    FROM dbo.Terms
+"""
 
 
-def create_term(term_data: dict) -> dict:
-    """Insert an academic year and semester pair.
-
-    Args:
-        term_data: Academic year and semester to insert.
-
-    Returns:
-        The inserted ID, academic year and semester.
-    """
-    with transaction() as connection:
-        cursor = connection.cursor()
-        cursor.execute("""
-            INSERT INTO dbo.Terms (academic_year, semester)
-            OUTPUT INSERTED.id, INSERTED.academic_year, INSERTED.semester VALUES (?, ?)
-        """, term_data["academic_year"], term_data["semester"])
-        return fetch_one_dict(cursor)
-
-
-def update_term(term_id: int, changes: dict) -> dict | None:
-    """Update only supplied year and semester columns.
+def get_term_by_id(term_id):
+    """Read a term with the current DB clock.
 
     Args:
         term_id: Term primary key.
-        changes: Only the PATCH fields supplied by the caller.
-
     Returns:
-        The updated term, or None.
+        Term or None.
     """
-    with transaction() as connection:
-        return update_row(connection.cursor(), "Terms", ("academic_year", "semester"), term_id, changes)
+    return fetch_one(_SELECT + " WHERE id = ?", term_id)
 
 
-def delete_term(term_id: int) -> bool:
-    """Delete a term by primary key.
+def locked_term(cursor, term_id):
+    """Serialize a term edit and read the persisted windows.
 
     Args:
+        cursor: Transaction cursor.
         term_id: Term primary key.
-
     Returns:
-        True when the term was deleted.
+        Term or None.
+    """
+    return fetch_one_dict(cursor.execute(_SELECT + " WITH (UPDLOCK,HOLDLOCK) WHERE id = ?", term_id))
+
+
+def save_term(cursor, term_id, changes):
+    """Write validated fields, switching current terms atomically via the procedure.
+
+    Args:
+        cursor: Transaction cursor.
+        term_id: Locked record ID or None to insert.
+        changes: Supplied values with naive UTC boundaries.
+    Returns:
+        Updated term with DB-computed availability flags.
+    """
+    changes = dict(changes)
+    current = changes.pop("is_current", None)
+    if term_id is None:
+        term_id = cursor.execute("""
+            INSERT dbo.Terms (academic_year, semester, course_reg_start, course_reg_end, class_reg_start, class_reg_end)
+            OUTPUT INSERTED.id VALUES (?, ?, ?, ?, ?, ?)
+        """, [changes[field] for field in _FIELDS]).fetchval()
+    elif changes:
+        update_row(cursor, "Terms", _FIELDS, term_id, changes)
+    if current is not None:
+        cursor.execute("EXEC dbo.sp_SetCurrentTerm @term_id=?, @is_current=?", term_id, current)
+    return locked_term(cursor, term_id)
+
+
+def delete_term(term_id):
+    """Delete a term subject to FK restrictions.
+
+    Args:
+        term_id: Primary key.
+    Returns:
+        True when deleted.
     """
     return delete_row("Terms", term_id)
 
 
-def list_page(limit, offset):
-    """List terms in stable ID order.
+def list_page(limit, offset, sort, is_current, term):
+    """Search by displayed numeric term code.
 
     Args:
-        limit: Maximum records.
-        offset: Number to skip.
-
+        limit: Page size.
+        offset: Rows skipped.
+        sort: Year or semester first.
+        is_current: Optional current flag.
+        term: Optional literal fragment.
     Returns:
-        Term page with the full total.
+        Stable page and total.
     """
-    return fetch_page("SELECT id, academic_year, semester FROM dbo.Terms", limit, offset)
+    predicates, params = [], []
+    if is_current is not None:
+        predicates.append("is_current = ?")
+        params.append(is_current)
+    if term:
+        predicates.append("CHARINDEX(?, CONCAT(academic_year, semester)) > 0")
+        params.append(term)
+    where = " WHERE " + " AND ".join(predicates) if predicates else ""
+    return fetch_page(_SELECT + where, limit, offset, *params, sort=sort)

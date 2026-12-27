@@ -268,3 +268,32 @@ def list_requests(cursor, student_id, filters, *, classes=False):
         ORDER BY p.page_id
     """, *params, filters.offset, filters.limit)
     return {"items": fetch_all_dicts(cursor), "total": total, "limit": filters.limit, "offset": filters.offset}
+
+
+def has_schedule_conflict(cursor, student_id, term_id, target, exclude_id, include_drafts):
+    """Check BR-17 while the caller holds the student's write lock and target class lock."""
+    cursor.execute("""
+        SELECT TOP (1) cl.id
+        FROM dbo.StudentCourseRequests cr
+        JOIN dbo.StudentClassRequests xr ON xr.course_request_id = cr.id
+        LEFT JOIN dbo.StudentEnrollments e ON e.class_request_id = xr.id AND e.course_request_id = cr.id
+        JOIN dbo.CourseClasses cl WITH (HOLDLOCK)
+            ON cl.id = xr.class_id AND cl.offering_id = cr.offering_id
+        JOIN dbo.CourseOfferings o WITH (HOLDLOCK) ON o.id = cl.offering_id
+        WHERE cr.student_id = ? AND o.term_id = ?
+          AND xr.id <> ? AND (e.status IN ('Verified', 'Studying', 'Completed')
+              OR (? = 1 AND xr.status = 'Selected'))
+          AND cl.day_of_week = ?
+          AND cl.start_time < ? AND ? < cl.end_time
+    """, student_id, term_id, exclude_id, int(include_drafts), target["day_of_week"], target["end_time"], target["start_time"])
+    return cursor.fetchone() is not None
+
+
+def window_open(cursor, term_id, phase):
+    """Hold the term through the write. Both bounds use the database clock."""
+    return cursor.execute("""
+        SELECT 1 FROM dbo.Terms WITH (HOLDLOCK)
+        WHERE id=? AND is_current=1 AND (
+            (?='course' AND course_reg_start<=SYSUTCDATETIME() AND SYSUTCDATETIME()<course_reg_end)
+            OR (?='class' AND class_reg_start<=SYSUTCDATETIME() AND SYSUTCDATETIME()<class_reg_end))
+    """, term_id, phase, phase).fetchone() is not None

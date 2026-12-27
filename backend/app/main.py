@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from app.modules.registration.confirmation.worker import lifespan
+
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 
@@ -7,6 +9,7 @@ from app.api import api_router
 from app.shared.database.connection import check_connection
 
 app = FastAPI(
+    lifespan=lifespan,
     title="Course Enrollment Management API",
     version="0.1.0",
 )

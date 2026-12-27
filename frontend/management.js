@@ -1,5 +1,5 @@
-import { api } from "./api.js";
-import { button, element, field, notice, submitOnce, table } from "./ui.js";
+import { api, choices } from "./api.js";
+import { button, element, field, notice, submitOnce, table, localTime, utcTime } from "./ui.js";
 
 export const managedResources = {
   catalog: ["courses", "course"],
@@ -24,23 +24,13 @@ export function managementTools(root, key, open) {
 }
 
 // Selector values are database IDs. Display labels may legitimately repeat.
-async function choices(path, signal, filters = {}) {
-  const rows = [];
-  let page;
-  do {
-    page = await api(path, { signal, query: { ...filters, limit: 100, offset: rows.length } });
-    rows.push(...page.items);
-  } while (page.items.length && rows.length < page.total);
-  return rows;
-}
-
 function selectOptions(select, options, selected, prompt) {
   select.replaceChildren(new Option(options.length ? prompt : "No available options", ""));
   for (const [id, label] of options) select.add(new Option(label, id));
   select.value = selected ?? "";
 }
 
-const lecturerLabel = row => row.full_name + " · " + (row.lecturer_code ?? row.profile_code ?? row.id);
+const lecturerLabel = row => row.full_name + " · " + (row.lecturer_code ?? row.profile_code ?? row.email);
 const courseLabel = row => row.course_code + " · " + (row.title ?? row.course_name);
 const termLabel = row => row.academic_year + " · Semester " + row.semester;
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -116,12 +106,27 @@ export async function managementForm(root, key, id, action, signal, back) {
     } else if (key === "terms") {
       add("academic_year", "Academic year", { type: "number", min: 1930, max: 2100 });
       add("semester", "Semester", { options: ["1", "2", "3"] });
+      add("is_current", "Current term", { options: ["No", "Yes"], value: row.is_current ? "Yes" : "No" });
+      form.prepend(notice("Vietnam time (UTC+7). Leave both dates blank to close a window. Setting this term as current replaces the previous one."));
+      for (const phase of ["course", "class"]) {
+        for (const edge of ["start", "end"]) {
+          const name = phase + "_reg_" + edge;
+          add(name, (phase === "course" ? "Course" : "Class") + " registration " + edge,
+            { type: "datetime-local", step: 1, value: localTime(row[name]), required: false });
+        }
+      }
     } else if (key === "catalog") {
       const departments = await choices("/departments", signal);
       add("course_code", "Course code", { maxLength: 10 });
       add("title", "Course title", { maxLength: 255 });
       select("department_id", "Department", departments.map(d => [d.id, d.name]));
       add("credit", "Credits", { type: "number", min: row.credit === 0 ? 0 : 1, max: 5 });
+      for (const name of ["progress_weight", "final_weight"]) {
+        add(name, name === "progress_weight" ? "Progress weight" : "Final weight",
+          { type: "number", step: 0.01, min: 0, max: 1, disabled: !!id });
+      }
+      form.prepend(notice(id ? "Weights are fixed at creation. Only unreferenced courses can be deleted and recreated."
+        : "Weights must add up to 1.00 and cannot be changed after creation."));
       add("description", "Description (optional)", { maxLength: 500, required: false });
       status(["Active", "Inactive"]);
     } else if (key === "offerings") {
@@ -187,10 +192,27 @@ export async function managementForm(root, key, id, action, signal, back) {
       } finally { form.inert = false; }
     }
     submitOnce(form, async () => {
+      if (key === "terms") {
+        for (const phase of ["course", "class"]) {
+          const start = form.elements[phase + "_reg_start"].value;
+          const end = form.elements[phase + "_reg_end"].value;
+          if (!!start !== !!end || (start && Date.parse(utcTime(start)) >= Date.parse(utcTime(end)))) {
+            feedback.replaceChildren(notice("Check both " + phase + " window dates. End must follow start.", true));
+            return;
+          }
+        }
+      }
+      if (key === "catalog" && !id &&
+          Math.round(form.elements.progress_weight.value * 100) + Math.round(form.elements.final_weight.value * 100) !== 100) {
+        feedback.replaceChildren(notice("Weights must add up to 1.00.", true));
+        return;
+      }
       const body = {};
       for (const [name, raw] of new FormData(form)) {
         if (id && !assigning && initial[name] === raw) continue;
-        const numeric = name.endsWith("_id") || ["academic_year", "semester", "credit", "capacity", "day_of_week"].includes(name);
+        if (name === "is_current") { body[name] = raw === "Yes"; continue; }
+        if (name.includes("_reg_")) { body[name] = utcTime(raw); continue; }
+        const numeric = name.endsWith("_id") || name.endsWith("_weight") || ["academic_year", "semester", "credit", "capacity", "day_of_week"].includes(name);
         body[name] = numeric ? Number(raw) : raw.trim() || null;
       }
       if (!Object.keys(body).length) {

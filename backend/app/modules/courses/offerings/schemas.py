@@ -44,6 +44,7 @@ class CourseOfferingResponse(BaseModel):
     department_id: int
     academic_year: int
     semester: int
+    is_current: bool
     course_code: str
     course_name: str
     description: str | None
