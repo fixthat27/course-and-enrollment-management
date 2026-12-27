@@ -12,6 +12,18 @@ The academic portal uses plain HTML, CSS, JavaScript and Bootstrap 5.3.3. FastAP
 - SQL Server database access via `pyodbc`
 - Health check endpoint
 
+## Manager bulk import
+
+Open Course catalog, Course offerings or Course classes and choose **Import file**. Download the CSV template for that screen. Fill it in and save as UTF-8 CSV (comma or semicolon) or Excel .xlsx. Use the first worksheet, plain values and text-formatted codes to keep leading zeros. Maximum 500 data rows and 2 MB per file. For large or unsupported workbooks, export the sheet as CSV.
+
+1. Create courses with the existing department name. Leave both weights blank for 50/50 or provide both as decimals totaling 1.00.
+2. Open offerings by course code, academic year and semester. The term must already exist.
+3. Create classes against open offerings using eligible lecturer codes. Use weekdays 1–7 starting Monday and inclusive HUST periods within one shift. For offerings and classes, blank status defaults to Open.
+
+Review the preview before confirming. The browser reads the file locally and sends one Manager POST per ready row. Server checks still apply. Successful rows stay saved if another row fails. Leaving the screen stops further submissions. Check the list before retrying and submit only missing rows.
+
+Run the import tests from the repository root with `node --test backend/tests/frontend/bulk-import.test.mjs` (Node 22.7+).
+
 ## Tech stack
 
 - Python 3.11+
