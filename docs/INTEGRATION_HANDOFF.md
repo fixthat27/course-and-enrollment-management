@@ -28,9 +28,11 @@ Dùng `dbo.vw_PublicLecturers`, `dbo.fn_RemoveVietnameseDiacritics`, COLLATE Vie
 
 Thịnh bàn giao RBAC theo least privilege, không có secret trong script. SMTP dùng smtplib, biến môi trường và mock test. Sự kiện gửi mail vẫn chờ nhóm chốt.
 
-## 4. Trí · Request cơ bản đã có, phần mở rộng chờ backend
+## 4. Trí · Đã có request và giới hạn tín chỉ, lịch và lịch sử chờ backend
 
-- `GET /student/course-requests` hiện nhận term_id?, limit, offset. Trí bổ sung q?, term? và giữ tất cả field Q07 cũ, thêm term_id và credits vào từng dòng, thêm term_credits ở cấp trang. Khi truyền term_id, tổng Selected + Locked của toàn kỳ trước q và phân trang, kể cả khi trang rỗng. Nếu không có term_id, trả null. FE tạm tra credits theo course_code trong catalog đăng nhập khi backend chưa trả tổng. Nếu không thể xác minh đầy đủ thì hiện dấu gạch.
+SQL nằm trong `06_functions_tri.sql` và `08_procedures_triggers_tri.sql`, chạy ngay sau file nền cùng số. API đăng ký cần các file này. Test: `tests/unit/test_registration.py` và `tests/integration/test_course_requests_sqlserver.py`.
+
+- `GET /student/course-requests` nhận term_id?, q? (mã hoặc tên học phần), term?, limit, offset. Giữ tất cả field Q07 cũ, có term_id và credits trong từng dòng, term_credits ở cấp trang. Khi truyền term_id, tổng Selected + Locked của toàn kỳ trước q và phân trang, kể cả khi trang rỗng. Nếu không có term_id, trả null. FE tạm tra credits theo course_code trong catalog đăng nhập khi backend chưa trả tổng. Nếu không thể xác minh đầy đủ thì hiện dấu gạch.
 - `POST /student/course-requests` nhận {offering_id}, trả CourseRequest. `DELETE /student/course-requests/{id}` chỉ cho Selected. FastAPI tự chốt toàn bộ lựa chọn hợp lệ theo Student và kỳ khi đến course_reg_end.
 - `GET /student/schedule` bắt buộc term_id, trả `Page<Meeting>` theo day_of_week, start_time, class_id. Chỉ Verified/Studying/Completed của bản thân.
 - `GET /student/history` trả `Page<History>` theo academic_year DESC, semester DESC, enrollment_id. Chỉ kỳ is_current=0. Nhận term_id?, term?, course_code?, course_title?, progress_score?, final_score?, letter_grade?. Lọc điểm theo giá trị chính xác, giữ điểm 0. Không lọc trạng thái hiện tại của catalog/offering/lớp. registered_at lấy từ class request locked_at.
@@ -52,7 +54,7 @@ Các field con chưa tồn tại trong Q07 là null. DTO đọc request hiện c
 
 ## 5. Khánh · CRUD lớp đã có, phần mở rộng và điểm chờ backend
 
-- `GET /offerings/{offering_id}/classes` giữ `Page<OfferingClass>` §6.4 theo day_of_week, start_time, id. `GET /student/class-requests` hiện nhận term_id?, limit, offset. Bộ lọc q? và term? chờ tích hợp. Trả `Page<ClassRequest + {class_code, term_id}>`. FE nhóm theo Q07 Locked để có cả học phần chưa chọn lớp.
+- `GET /offerings/{offering_id}/classes` giữ `Page<OfferingClass>` §6.4 theo day_of_week, start_time, id. `GET /student/class-requests` nhận term_id?, q?, term?, limit, offset. q hiện chỉ tìm theo mã và tên học phần. Khánh bổ sung điều kiện theo lớp và test. Trả `Page<ClassRequest + {class_code, term_id}>`. FE nhóm theo Q07 Locked để có cả học phần chưa chọn lớp.
 - `POST /student/class-requests` nhận {course_request_id,class_id}, `PATCH /student/class-requests/{id}` nhận {class_id}, trả ClassRequest. DELETE cùng URL chỉ khi Selected. Hết class_reg_end, FastAPI chốt theo selected_at, id tăng dần, giữ Selected nếu hết chỗ. POST và PATCH trả 409 SCHEDULE_CONFLICT nếu trùng lớp nháp khác hoặc enrollment chưa Dropped cùng kỳ.
 - `GET /lecturer/classes` nhận is_current=true|false, term_id?, q?, limit, offset. Trả `Page<Assignment>` gồm cả lớp trống của người gọi. `GET /lecturer/classes/{id}/students` trả `Page<RosterRow>`, theo §5 Q09. Không lấy nháp. Sĩ số vẫn tính Dropped theo BR-15.
 - `PATCH /lecturer/enrollments/{id}/grade` nhận ít nhất một trong progress_score?, final_score? (0–10, tối đa hai chữ số thập phân, null xóa, bỏ qua giữ nguyên). Từ chối letter_grade từ client. `POST /lecturer/enrollments/{id}/complete` không body. Cả hai trả Enrollment sau ghi. 403 FORBIDDEN nếu không phụ trách lớp, 409 GRADE_INCOMPLETE khi thiếu điểm, 409 ENROLLMENT_COMPLETED khi sửa điểm đã chốt. Complete lặp trả enrollment cũ sau kiểm tra quyền.
@@ -81,4 +83,4 @@ Khánh bàn giao `vw_ClassOccupancy`, `sp_LockClassRequest` với OUTPUT enrollm
 
 - Kiểm tra OpenAPI và chạy [bộ test nền](../README.md) trên CEM_Courses_Test trống. Hai test deadline kiểm tra tự chốt, trùng lịch, chỗ cuối, quét lặp và khóa điều phối qua hai connection.
 - Chạy [bộ kiểm thử đồng thời](CLASS_REGISTRATION.md) riêng trên CEM_Registration_Test có schema mới. Không dùng DB cũ thiếu is_current hoặc các cột thời gian.
-- Giới hạn 25 tín chỉ vẫn chờ Trí thực thi tại backend. Không dùng số tín chỉ trên giao diện làm căn cứ mở đăng ký thật. Các API danh bạ, lịch, lịch sử, lớp giảng dạy, roster và ghi điểm ở mục 3–5 là contract bàn giao, chưa có trong OpenAPI của nhánh này.
+- Backend đã chặn vượt 25 tín chỉ khi chọn và khi chốt. Các API danh bạ, lịch, lịch sử, lớp giảng dạy, roster và ghi điểm ở mục 3–5 là contract bàn giao, chưa có trong OpenAPI của nhánh này.

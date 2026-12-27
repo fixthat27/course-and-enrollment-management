@@ -1,6 +1,9 @@
 from app.modules.registration.exceptions import RegistrationError, integrity_error, not_found
 
 
+MAX_TERM_CREDITS = 25  # sp_LockCourseRequestsByTerm applies the same limit.
+
+
 def require_active_student(account):
     if account is None:
         raise RegistrationError("UNAUTHENTICATED", "Authentication is required.", 401)
@@ -15,6 +18,15 @@ def check_offering_eligibility(offering):
         raise RegistrationError("COURSE_INACTIVE", "Course is inactive.", 409)
     if offering["offering_status"] != "Open":
         raise RegistrationError("OFFERING_CLOSED", "Offering is closed for registration.", 409)
+
+
+def check_credit_limit(current, added):
+    """Apply BR-11 to the term total read under the student lock."""
+    if current + added > MAX_TERM_CREDITS:
+        raise RegistrationError(
+            "CREDIT_LIMIT_EXCEEDED", f"A term allows at most {MAX_TERM_CREDITS} credits.", 409,
+            limit=MAX_TERM_CREDITS, term_credits=current, course_credits=added,
+        )
 
 
 def check_selected(request):

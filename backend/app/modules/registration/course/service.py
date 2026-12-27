@@ -13,7 +13,7 @@ from app.modules.registration.service import (
     owned_course_request,
     student_write,
 )
-from app.modules.registration.validations import check_offering_eligibility, check_selected
+from app.modules.registration.validations import check_credit_limit, check_offering_eligibility, check_selected
 from app.shared.database.transaction import retry_deadlocks
 
 
@@ -31,6 +31,9 @@ def create_course_request(student_id, offering_id):
         if feature_repository.course_request_exists(cursor, student_id, offering_id):
             raise RegistrationError("COURSE_ALREADY_SELECTED", "Course is already selected.", 409)
         check_offering_eligibility(offering)
+        check_credit_limit(
+            repository.student_term_credits(cursor, student_id, offering["term_id"]), offering["credits"],
+        )
         require_window(cursor, offering, "course")
         with duplicate_selection("COURSE_ALREADY_SELECTED", "Course is already selected."):
             return feature_repository.insert_course_request(cursor, student_id, offering_id)

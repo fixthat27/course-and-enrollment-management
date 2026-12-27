@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -8,18 +8,28 @@ from app.shared.types import MAX_SQL_INT, QueryId, UtcDateTime
 RequestStatus = Literal["Selected", "Locked"]
 
 
+SearchText = Annotated[str, Field(max_length=255)]
+
+
 class RegistrationInput(BaseModel):
     """Base model for student registration requests."""
 
     model_config = ConfigDict(extra="forbid")
 
 
-class RegistrationFilterQuery(RegistrationInput):
-    """Optional academic term and page bounds for the authenticated student."""
+class PageQuery(RegistrationInput):
+    """Page bounds shared by the authenticated student's lists."""
 
-    term_id: QueryId | None = None
     limit: int = Field(default=20, ge=1, le=100)
     offset: int = Field(default=0, ge=0, le=MAX_SQL_INT)
+
+
+class RegistrationFilterQuery(PageQuery):
+    """Optional term and literal course search for the authenticated student's requests."""
+
+    term_id: QueryId | None = None
+    q: SearchText | None = Field(default=None, description="Part of the course code or title")
+    term: SearchText | None = Field(default=None, description="Part of the term code, e.g. 20261")
 
 
 class RequestResponse(BaseModel):

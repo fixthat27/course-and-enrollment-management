@@ -1,8 +1,11 @@
+from contextlib import contextmanager
 import logging
+
+import pyodbc
 
 from . import repository as feature_repository
 from app.modules.registration import repository
-from app.modules.registration.exceptions import RegistrationError, integrity_error, not_found
+from app.modules.registration.exceptions import RegistrationError, integrity_error
 from app.modules.registration.service import (
     check_class_availability,
     check_schedule,
@@ -12,6 +15,7 @@ from app.modules.registration.service import (
     student_write,
 )
 from app.modules.registration.validations import (
+    MAX_TERM_CREDITS,
     check_class_offering,
     check_lock_timestamps,
     check_offering_eligibility,
@@ -23,21 +27,36 @@ from app.shared.database.transaction import retry_deadlocks
 logger = logging.getLogger(__name__)
 
 
+# Errors raised by dbo.sp_LockCourseRequestsByTerm.
+_COURSE_LOCK_ERRORS = {
+    51201: ("RESOURCE_NOT_FOUND", "Student was not found.", 404),
+    51202: ("RESOURCE_NOT_FOUND", "Term was not found.", 404),
+    51203: ("DATA_INTEGRITY_ERROR", "Registration records are inconsistent.", 500),
+    51204: ("COURSE_INACTIVE", "Course is inactive.", 409),
+    51205: ("OFFERING_CLOSED", "Offering is closed for registration.", 409),
+    51206: ("CREDIT_LIMIT_EXCEEDED", f"A term allows at most {MAX_TERM_CREDITS} credits.", 409),
+}
+
+
+@contextmanager
+def _course_lock_errors(student_id, term_id):
+    try:
+        yield
+    except pyodbc.Error as exc:
+        for number, (code, message, status) in _COURSE_LOCK_ERRORS.items():
+            if f"({number})" in str(exc):
+                if status == 500:
+                    logger.error("Selected course request has dependents for student %s in term %s", student_id, term_id)
+                raise RegistrationError(code, message, status) from exc
+        raise
+
+
 @retry_deadlocks
 def lock_course_requests(student_id, term_id):
+    """Confirm one student's term selection as a whole. The procedure rechecks every rule."""
     with student_write(student_id) as cursor:
-        if not feature_repository.term_exists(cursor, term_id):
-            raise not_found("Term")
-        requests = feature_repository.get_selected_course_requests(cursor, student_id, term_id)
-        for request in requests:
-            check_lock_timestamps(request, request["id"])
-            if request["has_dependents"]:
-                raise integrity_error("Selected course request has dependents", request["id"])
-            check_offering_eligibility(request)
-        locked_ids = feature_repository.lock_selected_course_requests(cursor, student_id, term_id) if requests else []
-        if locked_ids != [request["id"] for request in requests]:
-            logger.error("Selected course requests changed while locking term %s for student %s", term_id, student_id)
-            raise RegistrationError("DATA_INTEGRITY_ERROR", "Registration records are inconsistent.", 500)
+        with _course_lock_errors(student_id, term_id):
+            locked_ids = feature_repository.lock_course_requests_by_term(cursor, student_id, term_id)
         return {"term_id": term_id, "locked_count": len(locked_ids), "locked_request_ids": locked_ids}
 
 

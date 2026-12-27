@@ -1,5 +1,6 @@
 """SQL Server queries for registration."""
 
+from app.modules.courses.utils import literal_pattern
 from app.shared.database.rows import fetch_all_dicts, fetch_one_dict
 
 
@@ -53,10 +54,10 @@ def get_offering(cursor, offering_id):
         offering_id: Offering primary key.
 
     Returns:
-        The offering ID, term and both statuses, or None.
+        The offering ID, term, credits and both statuses, or None.
     """
     cursor.execute("""
-        SELECT o.id, o.term_id, o.status AS offering_status, c.status AS course_status
+        SELECT o.id, o.term_id, o.status AS offering_status, c.status AS course_status, c.credits
         FROM dbo.CourseOfferings o WITH (HOLDLOCK)
         JOIN dbo.Courses c WITH (HOLDLOCK) ON c.id = o.course_id
         WHERE o.id = ?
@@ -202,13 +203,27 @@ CLASS_OUTPUT = """
 """
 
 
+def student_term_credits(cursor, student_id, term_id):
+    """Sum the credits of all Selected and Locked course requests in one term.
+
+    Args:
+        cursor: Open ODBC cursor whose transaction already holds the student row lock.
+        student_id: Student primary key.
+        term_id: Term primary key.
+
+    Returns:
+        Total credits, or 0 without requests.
+    """
+    return cursor.execute("SELECT dbo.fn_StudentTermCredits(?, ?)", student_id, term_id).fetchval()
+
+
 def list_requests(cursor, student_id, filters, *, classes=False):
     """Count matching requests, page their IDs, then join registration progress without multiplying the page.
 
     Args:
         cursor: Open ODBC cursor owned by the caller's transaction.
         student_id: Student primary key.
-        filters: Validated filters and pagination parameters.
+        filters: Validated term, literal course search and pagination parameters.
         classes: Page class request IDs when true, course request IDs otherwise.
 
     Returns:
@@ -217,6 +232,8 @@ def list_requests(cursor, student_id, filters, *, classes=False):
     source = """
         FROM dbo.StudentCourseRequests cr
         JOIN dbo.CourseOfferings o ON o.id = cr.offering_id
+        JOIN dbo.Courses c ON c.id = o.course_id
+        JOIN dbo.Terms t ON t.id = o.term_id
     """
     page_id = "cr.id"
     class_request_id = "children.first_id"
@@ -230,6 +247,12 @@ def list_requests(cursor, student_id, filters, *, classes=False):
     if filters.term_id is not None:
         source += " AND o.term_id = ?"
         params.append(filters.term_id)
+    if filters.q:
+        source += " AND (LOWER(c.course_code) LIKE LOWER(?) OR LOWER(c.title) LIKE LOWER(?))"
+        params += [literal_pattern(filters.q)] * 2
+    if filters.term:
+        source += " AND CONVERT(VARCHAR(12), t.academic_year * 10 + t.semester) LIKE ?"
+        params.append(literal_pattern(filters.term))
 
     cursor.execute("SELECT COUNT(*) " + source, *params)
     total = cursor.fetchone()[0]
@@ -244,7 +267,7 @@ def list_requests(cursor, student_id, filters, *, classes=False):
             ORDER BY {page_id} OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
         )
         SELECT p.course_request_id, p.student_id, p.offering_id, p.course_request_status,
-               p.course_selected_at, p.course_locked_at, p.term_id, c.course_code, c.title,
+               p.course_selected_at, p.course_locked_at, p.term_id, c.course_code, c.title, c.credits,
                xr.id AS class_request_id, xr.class_id, xr.student_id AS class_student_id,
                xr.status AS class_request_status, xr.selected_at, xr.locked_at, cl.class_code,
                cl.offering_id AS class_offering_id, children.class_request_count,
