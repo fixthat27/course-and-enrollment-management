@@ -582,7 +582,7 @@ Kết quả kỳ vọng là 0 dòng. Viết các truy vấn tương tự cho enr
 
 ## 6. REST API và API contract
 
-> Bảng dưới mô tả contract mục tiêu. OpenAPI của nhánh Tân chỉ đăng ký API đã có. Các phần đang chờ gồm Lecturer catalog, lịch, lịch sử, danh sách lớp của giảng viên, roster, nhập và hoàn tất điểm. GET /student-enrollments/me hiện có là route legacy, khác với /student/history.
+> Bảng dưới mô tả contract mục tiêu. OpenAPI của nhánh Tân chỉ đăng ký API đã có. Các phần đang chờ gồm Lecturer catalog, danh sách lớp của giảng viên, roster, nhập và hoàn tất điểm. GET /student-enrollments/me hiện có là route legacy, khác với /student/history.
 
 ### 6.1 Quy ước chung
 

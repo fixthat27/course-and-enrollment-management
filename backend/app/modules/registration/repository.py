@@ -217,6 +217,51 @@ def student_term_credits(cursor, student_id, term_id):
     return cursor.execute("SELECT dbo.fn_StudentTermCredits(?, ?)", student_id, term_id).fetchval()
 
 
+def inconsistent_enrollment_link(cursor, student_id):
+    """Find a broken link between the student's requests, classes and official enrollments.
+
+    An enrollment is reached through either request key, so a swapped link is found for both students.
+
+    Args:
+        cursor: Open ODBC cursor whose transaction already holds the student row lock.
+        student_id: Student primary key.
+
+    Returns:
+        The course request ID of one inconsistent record, or None.
+    """
+    return cursor.execute("""
+        DECLARE @student INT = ?;
+        WITH owned AS (
+            SELECT e.id FROM dbo.StudentEnrollments e
+            JOIN dbo.StudentCourseRequests cr ON cr.id = e.course_request_id WHERE cr.student_id = @student
+            UNION
+            SELECT e.id FROM dbo.StudentEnrollments e
+            JOIN dbo.StudentClassRequests xr ON xr.id = e.class_request_id
+            JOIN dbo.StudentCourseRequests cr ON cr.id = xr.course_request_id
+            WHERE @student IN (xr.student_id, cr.student_id)
+        ), issues AS (
+            SELECT e.course_request_id
+            FROM owned
+            JOIN dbo.StudentEnrollments e ON e.id = owned.id
+            JOIN dbo.StudentClassRequests xr ON xr.id = e.class_request_id
+            JOIN dbo.StudentCourseRequests cr ON cr.id = xr.course_request_id
+            JOIN dbo.CourseClasses cl ON cl.id = xr.class_id
+            WHERE e.course_request_id <> xr.course_request_id OR xr.student_id <> cr.student_id
+               OR cl.offering_id <> cr.offering_id OR xr.status <> 'Locked' OR cr.status <> 'Locked'
+            UNION ALL
+            SELECT xr.course_request_id
+            FROM dbo.StudentClassRequests xr
+            JOIN dbo.StudentCourseRequests cr ON cr.id = xr.course_request_id
+            WHERE cr.student_id = @student AND (
+                (xr.status = 'Locked' AND NOT EXISTS (
+                    SELECT 1 FROM dbo.StudentEnrollments e WHERE e.class_request_id = xr.id))
+                OR EXISTS (SELECT 1 FROM dbo.StudentClassRequests sibling
+                           WHERE sibling.course_request_id = xr.course_request_id AND sibling.id <> xr.id))
+        )
+        SELECT MIN(course_request_id) FROM issues
+    """, student_id).fetchval()
+
+
 def list_requests(cursor, student_id, filters, *, classes=False):
     """Count matching requests, page their IDs, then join registration progress without multiplying the page.
 

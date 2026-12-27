@@ -83,7 +83,7 @@ _ORDERS = {
     "id": "id", "academic_year": "academic_year DESC, semester DESC, id",
     "semester": "semester DESC, academic_year DESC, id",
     "department_name": "department_name, class_code, id", "full_name": "full_name, id",
-    "score": "row_number", "demand": "demand_rank, id",
+    "schedule": "day_of_week, start_time, class_id", "score": "row_number", "demand": "demand_rank, id",
 }
 
 

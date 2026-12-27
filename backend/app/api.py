@@ -11,6 +11,8 @@ from app.modules.facility.term import router as term_router
 from app.modules.identity.auth.router import auth_router
 from app.modules.identity.manage_user.router import manager_router, users_router
 from app.modules.registration.course.router import router as course_requests_router
+from app.modules.registration.history.router import router as student_history_router
+from app.modules.registration.schedule.router import router as student_schedule_router
 from app.modules.reports.router import router as reports_router
 
 # The requested package name "class" is a Python keyword.
@@ -36,5 +38,7 @@ api_router.include_router(term_router.router)
 api_router.include_router(term_router.manager_router)
 api_router.include_router(enrollment_router)
 api_router.include_router(course_requests_router)
+api_router.include_router(student_schedule_router)
+api_router.include_router(student_history_router)
 api_router.include_router(class_requests.router)
 api_router.include_router(class_requests.schedule_router)
