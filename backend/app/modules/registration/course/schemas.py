@@ -27,8 +27,10 @@ class CourseRequestListItem(BaseModel):
 
     course_request_id: int
     offering_id: int
+    term_id: int
     course_code: str
     title: str
+    credits: int
     status: RequestStatus
     selected_at: UtcDateTime | None
     locked_at: UtcDateTime | None
@@ -43,6 +45,7 @@ class CourseRequestListItem(BaseModel):
 
 
 class CourseRequestListResponse(PageResponse):
-    """Page of the authenticated student’s course selections."""
+    """Page of course selections with the credit total of the requested term."""
 
+    term_credits: int | None
     items: list[CourseRequestListItem]

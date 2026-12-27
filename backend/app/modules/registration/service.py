@@ -44,6 +44,10 @@ def list_request_progress(student_id, filters, *, classes=False):
     with closing(get_connection()) as connection, closing(connection.cursor()) as cursor:
         _check_student(cursor, student_id)
         result = repository.list_requests(cursor, student_id, filters, classes=classes)
+        if not classes:
+            # The whole term counts, regardless of the search text and page.
+            result["term_credits"] = None if filters.term_id is None else repository.student_term_credits(
+                cursor, student_id, filters.term_id)
         for row in result["items"]:
             validate_progress(row)
             if classes:

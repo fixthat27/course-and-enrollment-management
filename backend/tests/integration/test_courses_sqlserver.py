@@ -64,7 +64,8 @@ def db(monkeypatch, request):
             return
         for name in (
             "02_tables.sql", "03_constraints.sql", "04_indexes.sql", "05_data.sql",
-            "06_functions.sql", "07_views.sql", "08_procedures_triggers.sql", "09_reports_analytics.sql",
+            "06_functions.sql", "06_functions_tri.sql", "07_views.sql",
+            "08_procedures_triggers.sql", "08_procedures_triggers_tri.sql", "09_reports_analytics.sql",
         ):
             for batch in re.split(r"(?im)^GO\s*$", (SCRIPTS / name).read_text(encoding="utf-8-sig")):
                 if batch.strip():
