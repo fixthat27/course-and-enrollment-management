@@ -22,7 +22,7 @@ def test_generated_student_login(db, monkeypatch):
         user_id, destination, issued_login, password = notify.call_args.args
         assert (user_id, destination, issued_login) == (account["id"], recipient, login)
         assert password not in response.text
-        assert db.cursor().execute("SELECT personal_email FROM dbo.Students WHERE id=?", user_id).fetchval() == recipient
+        assert "personal_email" not in account["profile"]
         credentials = {"email": login, "password": password}
         assert client.post("/api/v1/auth/login", json=credentials).status_code == 200
         assert client.post("/api/v1/auth/login", json={**credentials, "email": recipient}).status_code == 401
@@ -48,7 +48,7 @@ def test_lecturer_uses_department_address(db, monkeypatch):
     assert account["email"] == expected_login
     uid, recipient, login, password = notify.call_args.args
     assert (uid, recipient, login) == (account["id"], payload["personal_email"], expected_login)
-    assert db.cursor().execute("SELECT personal_email FROM dbo.Lecturers WHERE id=?", uid).fetchval() == recipient
+    assert "personal_email" not in account["profile"]
     assert client.post("/api/v1/auth/login", json={"email": login, "password": password}).status_code == 200
     db.cursor().execute("UPDATE dbo.Departments SET email=NULL WHERE id=1")
     for profile in ({}, {"department_id": 1}, {"department_id": 999999}):

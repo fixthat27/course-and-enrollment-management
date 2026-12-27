@@ -46,7 +46,7 @@ class StudentCreate(AccountCreate):
     """Student login credentials are issued by the server."""
 
     role: Literal["Student"] = "Student"
-    personal_email: EmailStr = Field(max_length=254)
+    personal_email: EmailStr = Field(max_length=254, description="Email to send issued credentials to for this creation only; not persisted")
 
     profile: StudentProfileCreate = Field(default_factory=StudentProfileCreate)
 
@@ -61,7 +61,7 @@ class LecturerCreate(AccountCreate):
     """A lecturer receives credentials at their personal address."""
 
     role: Literal["Lecturer"]
-    personal_email: EmailStr = Field(max_length=254)
+    personal_email: EmailStr = Field(max_length=254, description="Email to send issued credentials to for this creation only; not persisted")
     profile: LecturerProfileCreate = Field(...)
 
 

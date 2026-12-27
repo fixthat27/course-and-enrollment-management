@@ -50,7 +50,6 @@ CREATE TABLE dbo.Lecturers (
         CONSTRAINT FK_Lecturers_Users FOREIGN KEY REFERENCES dbo.Users(id) ON DELETE CASCADE,
 
     lecturer_code VARCHAR(20) NOT NULL UNIQUE,
-    personal_email NVARCHAR(254) NULL,
     department_id INT NULL
         CONSTRAINT FK_Lecturers_Departments FOREIGN KEY REFERENCES dbo.Departments(id) ON DELETE SET NULL
 );
@@ -62,7 +61,6 @@ CREATE TABLE dbo.Students (
         CONSTRAINT FK_Students_Users FOREIGN KEY REFERENCES dbo.Users(id) ON DELETE CASCADE,
 
     student_code VARCHAR(20) NOT NULL UNIQUE,
-    personal_email NVARCHAR(254) NULL,
     department_id INT NULL
         CONSTRAINT FK_Students_Departments FOREIGN KEY REFERENCES dbo.Departments(id) ON DELETE SET NULL,
     admission_year INT NULL,

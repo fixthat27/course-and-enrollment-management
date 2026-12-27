@@ -192,8 +192,6 @@ def insert_profile(cursor, user_id, role, profile):
     """
     table = PROFILE_TABLES[role]
     fields = {key: value for key, value in profile.items() if key in PROFILE_FIELDS[role]}
-    if role in ("Student", "Lecturer"):
-        fields["personal_email"] = profile["personal_email"]
     columns = ", ".join(fields)
     placeholders = ", ".join("?" for _ in fields)
     cursor.execute(f"INSERT INTO dbo.{table} (id, {columns}) VALUES (?, {placeholders})",

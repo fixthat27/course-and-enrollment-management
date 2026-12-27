@@ -86,8 +86,6 @@ def create_user(data):
                     prefix = lecturer_department_prefix(cursor, profile["department_id"])
                     number = int(profile["lecturer_code"][2:])
                     values["email"] = issued_login_email(data.full_name, f".lecturer.{prefix}{number:05d}", "lecturer")
-            if data.role != "Manager":
-                profile["personal_email"] = data.personal_email
             user_id = repository.insert_account(cursor, values, password_hash)
             repository.insert_profile(cursor, user_id, values["role"], values["profile"])
             account = repository.read_account(cursor, user_id)

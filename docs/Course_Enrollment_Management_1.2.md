@@ -261,14 +261,12 @@ Table Managers {
 Table Lecturers {
   id int [pk, ref: - Users.id, note: 'ON DELETE CASCADE']
   lecturer_code varchar(20) [not null, unique]
-  personal_email nvarchar(254)
   department_id int [ref: > Departments.id, note: 'ON DELETE SET NULL']
 }
 
 Table Students {
   id int [pk, ref: - Users.id, note: 'ON DELETE CASCADE']
   student_code varchar(20) [not null, unique]
-  personal_email nvarchar(254)
   department_id int [ref: > Departments.id, note: 'ON DELETE SET NULL']
   admission_year int
   status varchar(20) [not null, default: 'Undergraduate']

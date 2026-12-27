@@ -28,7 +28,7 @@ Dùng `dbo.vw_PublicLecturers`, `dbo.fn_RemoveVietnameseDiacritics`, COLLATE Vie
 
 Sau schema nền, chạy lần lượt `06_functions_thinh.sql`, `07_views_thinh.sql` và `10_security_roles.sql`. Role `cem_directory_reader` được đọc view danh bạ và gọi hàm chuẩn hóa. Người triển khai quản lý membership riêng.
 
-Với Student, POST /manager/users nhận personal_email và full_name, có thể gửi profile.admission_year. Bỏ email, password và profile.student_code khỏi payload. Response 201 chứa email đăng nhập được sinh ra. Sau commit backend gửi email đăng nhập và mật khẩu ngẫu nhiên đến personal_email. Lecturer cũng gửi personal_email, bắt buộc profile.department_id của khoa có email hợp lệ, bỏ email, password và lecturer_code. Ví dụ khoa soict@example.org và mã GV0123 cho hậu tố .lecturer.soict00123@example.com. Chạy thêm migration 003_lecturer_personal_email.sql. Manager giữ contract cũ. DB hiện có chạy database/migrations/002_student_personal_email.sql trước khi dùng backend mới. Các tài khoản cũ giữ nguyên email đăng nhập. Cấu hình SMTP_HOST, SMTP_PORT (mặc định 587), SMTP_FROM và cặp SMTP_USERNAME/SMTP_PASSWORD nếu relay yêu cầu đăng nhập. Backend dùng STARTTLS và xác minh chứng chỉ. Khi cấu hình thiếu hoặc relay lỗi, tài khoản đã tạo vẫn trả 201, backend ghi lỗi theo user_id. Mỗi lần tạo chỉ thử gửi một lần.
+Với Student, POST /manager/users nhận personal_email và full_name, có thể gửi profile.admission_year. Bỏ email, password và profile.student_code khỏi payload. Response 201 chứa email đăng nhập được sinh ra. Sau commit backend gửi email đăng nhập và mật khẩu ngẫu nhiên đến personal_email. Lecturer cũng gửi personal_email, bắt buộc profile.department_id của khoa có email hợp lệ, bỏ email, password và lecturer_code. Ví dụ khoa soict@example.org và mã GV0123 cho hậu tố .lecturer.soict00123@example.com. Manager giữ contract cũ. Các tài khoản cũ giữ nguyên email đăng nhập. Cấu hình SMTP_HOST, SMTP_PORT (mặc định 587), SMTP_FROM và cặp SMTP_USERNAME/SMTP_PASSWORD nếu relay yêu cầu đăng nhập. Backend dùng STARTTLS và xác minh chứng chỉ. Khi cấu hình thiếu hoặc relay lỗi, tài khoản đã tạo vẫn trả 201, backend ghi lỗi theo user_id. Mỗi lần tạo chỉ thử gửi một lần.
 
 ## 4. Trí · Đã có backend
 
@@ -86,3 +86,15 @@ Khánh bàn giao `vw_ClassOccupancy`, `sp_LockClassRequest` với OUTPUT enrollm
 - Kiểm tra OpenAPI và chạy [bộ test nền](../README.md) trên CEM_Courses_Test trống. Hai test deadline kiểm tra tự chốt, trùng lịch, chỗ cuối, quét lặp và khóa điều phối qua hai connection.
 - Chạy [bộ kiểm thử đồng thời](CLASS_REGISTRATION.md) riêng trên CEM_Registration_Test có schema mới. Không dùng DB cũ thiếu is_current hoặc các cột thời gian.
 - Backend đã chặn vượt 25 tín chỉ khi chọn và khi chốt. Các API danh bạ, lớp giảng dạy, roster và ghi điểm ở mục 3 và 5 là contract bàn giao, chưa có trong OpenAPI của nhánh này.
+
+### Frontend contract for PR #28 after review
+
+For Student/Lecturer, the Email to send field submits top-level personal_email.
+It is used only as the SMTP recipient for that creation attempt. It is never saved
+in a profile/database or returned in the response. Database schema is unchanged
+and no migration is required. Response email is the generated login address.
+Student/Lecturer omit email, password and profile codes. Manager retains its
+email/password contract. The frontend owner must update frontend/accounts.js labels
+and role-specific payloads before integration. The old Student/Lecturer form
+payload returns 422. SMTP failure after commit leaves the account created and is
+logged using the account ID, without recipient or password.
