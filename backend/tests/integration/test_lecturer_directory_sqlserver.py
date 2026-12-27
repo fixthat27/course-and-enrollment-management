@@ -29,3 +29,19 @@ def test_directory_contract(db):
     assert set(lecturer) == {"lecturer_code", "full_name", "email", "department_name", "courses"}
     for field in ("title", "course_code"):
         assert lecturer in page(q=lecturer["courses"][0][field])["items"]
+
+    # Verify repeat installation and effective access without assigning a real login.
+    role_script = (SCRIPTS / "10_security_roles.sql").read_text(encoding="utf-8")
+    cursor.execute(role_script)
+    cursor.execute(role_script)
+    cursor.execute("CREATE USER directory_probe WITHOUT LOGIN")
+    cursor.execute("ALTER ROLE cem_directory_reader ADD MEMBER directory_probe")
+    cursor.execute("EXECUTE AS USER = 'directory_probe'")
+    try:
+        assert cursor.execute(
+            "SELECT TOP 1 dbo.fn_RemoveVietnameseDiacritics(full_name), courses "
+            "FROM dbo.vw_PublicLecturers"
+        ).fetchone()
+        assert cursor.execute("SELECT HAS_PERMS_BY_NAME('dbo.Users','OBJECT','SELECT')").fetchval() == 0
+    finally:
+        cursor.execute("REVERT")
