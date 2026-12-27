@@ -17,7 +17,8 @@ const form = document.querySelector("#login-form");
 const workspace = document.querySelector("#workspace");
 const content = document.querySelector("#content");
 const menu = document.querySelector("#menu");
-const identity = document.querySelector("#session");
+const account = document.querySelector("#session");
+const identity = document.querySelector("#identity");
 const feedback = document.querySelector("#login-message");
 let role;
 let view;
@@ -30,8 +31,10 @@ function signedOut(message = "") {
   role = null;
   workspace.hidden = true;
   content.replaceChildren();
+  account.replaceChildren();
   identity.replaceChildren();
   menu.replaceChildren();
+  history.replaceState(null, "", location.pathname);
   login.hidden = false;
   form.reset();
   feedback.textContent = message;
@@ -40,9 +43,19 @@ function signedOut(message = "") {
   form.elements.email.focus();
 }
 window.addEventListener("session-ended", event => signedOut(event.detail));
+window.addEventListener("popstate", () => page(location.hash.slice(1), history.state ?? {}));
+document.querySelector("#skip").addEventListener("click", event => {
+  event.preventDefault();
+  content.focus();
+});
 
 function page(key, { edit = false, id, success, action } = {}) {
   if (!menus[role]?.includes(key)) return;
+  // One history entry per screen, so Back, Forward and Refresh keep the user's place.
+  const entry = { key, edit, id, action };
+  if (JSON.stringify(history.state) !== JSON.stringify(entry)) {
+    history[history.state ? "pushState" : "replaceState"](entry, "", "#" + key);
+  }
   view?.abort();
   view = new AbortController();
   const signal = view.signal;
@@ -54,25 +67,27 @@ function page(key, { edit = false, id, success, action } = {}) {
     else item.removeAttribute("aria-current");
   }
   const root = element("div");
-  content.replaceChildren(element("h1", "", title));
+  const head = element("div", "page-head");
+  head.append(element("h1", "", title));
+  content.replaceChildren(head);
   if (success) content.append(notice(success));
   content.append(root);
+  menu.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
   content.focus({ preventScroll: true });
   if (key === "users" && edit) {
     accountForm(root, id, signal, message => page("users", { success: message }));
     return;
   }
   if (key === "users") {
-    const create = button("＋ Create account", () => page("users", { edit: true }), true);
-    create.classList.add("mb-3");
-    root.append(create);
+    const create = button("Create account", () => page("users", { edit: true }), true);
+    head.append(create);
   }
   if (role === "manager" && managedResources[key]) {
     if (action) {
       managementForm(root, key, id, action, signal, message => page(key, { success: message }));
       return;
     }
-    const tools = managementTools(root, key, (action, id) => page(key, { action, id }));
+    const tools = managementTools(head, key, (action, id) => page(key, { action, id }));
     listView(root, screen, signal, null, tools);
     return;
   }
@@ -92,8 +107,8 @@ async function establishSession() {
   if (!token || token !== session.token) return;
   role = user.role.toLowerCase();
   if (!Object.hasOwn(menus, role)) throw new Error("This account role is not supported.");
-  document.querySelector("#role").textContent = user.role + " workspace";
-  identity.replaceChildren(element("span", "", user.full_name), button("Sign out", () => signedOut()));
+  identity.replaceChildren(element("strong", "", user.full_name), element("span", "", user.role));
+  account.replaceChildren(button("Sign out", () => signedOut()));
   menu.replaceChildren();
   for (const key of menus[role]) {
     const item = element("button", "", screens[key].title);
@@ -110,7 +125,9 @@ async function establishSession() {
   form.reset();
   login.hidden = true;
   workspace.hidden = false;
-  page(menus[role][0]);
+  const requested = location.hash.slice(1);
+  if (menus[role].includes(requested)) page(requested, history.state ?? {});
+  else page(menus[role][0]);
 }
 
 submitOnce(form, async () => {

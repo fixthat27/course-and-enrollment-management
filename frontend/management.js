@@ -1,5 +1,5 @@
 import { api, choices } from "./api.js";
-import { button, element, field, notice, submitOnce, table, localTime, utcTime } from "./ui.js";
+import { accountBadge, button, element, field, notice, submitOnce, table, localTime, utcTime } from "./ui.js";
 
 export const managedResources = {
   catalog: ["courses", "course"],
@@ -9,13 +9,12 @@ export const managedResources = {
   terms: ["terms", "term"],
 };
 
-export function managementTools(root, key, open) {
+export function managementTools(head, key, open) {
   const [, label] = managedResources[key];
-  const create = button("＋ Create " + label, () => open("Create " + label), true);
-  create.classList.add("mb-3");
-  root.append(create);
+  const create = button("Create " + label, () => open("Create " + label), true);
+  head.append(create);
   return row => {
-    const tools = element("div", "d-flex flex-wrap gap-2");
+    const tools = element("div", "row-actions");
     tools.append(button("Edit", () => open("Edit " + label, row.id)));
     if (key === "catalog") tools.append(button("Lecturers", () => open("Course lecturers", row.id)));
     if (key === "sections") tools.append(button("Assign", () => open("Assign lecturer", row.id)));
@@ -59,7 +58,7 @@ async function participation(root, course, signal, back) {
   }
   submitOnce(form, () => change("POST", Number(form.elements.lecturer_id.value)));
   root.replaceChildren(element("h2", "h5 mb-3", courseLabel(course)), form, feedback,
-    table([["Code", "lecturer_code"], ["Lecturer", "full_name"], ["Status", "account_status"],
+    table([["Code", "lecturer_code"], ["Lecturer", "full_name"], ["Status", r => accountBadge(r.account_status)],
       ["Eligible", r => r.eligible ? "Yes" : "No"], ["Action", r => button("Remove", () => {
         if (confirm("Remove " + r.full_name + " from this course?")) change("DELETE", r.lecturer_id);
       })]], participants));

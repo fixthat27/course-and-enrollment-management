@@ -1,5 +1,5 @@
 import { api, choices } from "./api.js";
-import { button, card, courseLabel, disclosure, element, field, meeting, notice, submitOnce, table, termLabel } from "./ui.js";
+import { button, card, count, courseLabel, disclosure, element, field, meeting, notice, submitOnce, table, termLabel } from "./ui.js";
 
 const grades = [["Progress", "progress_score"], ["Final", "final_score"], ["Letter grade", "letter_grade"]];
 const scoreOptions = { type: "number", min: 0, max: 10, step: 0.01 };
@@ -27,8 +27,11 @@ export function historyView(root, signal) {
       results.replaceChildren();
       if (!terms.size) results.append(notice("No matching history."));
       for (const items of terms.values()) {
-        const group = disclosure(termLabel(items[0]), items.length + " courses");
-        group.append(table([["Course", courseLabel], ["Class", "class_code"], ["Credits", "credit"], ["Status", "status"], ...grades], items));
+        const credits = items.reduce((sum, row) => sum + row.credit, 0);
+        const group = disclosure(termLabel(items[0]), count(items.length, "course") + " · " + count(credits, "credit"));
+        group.open = results.childElementCount === 0;
+        group.append(table([["Course", courseLabel], ["Class", "class_code"], ["Credits", "credit"], ["Status", "status"],
+          ...grades], items));
         results.append(group);
       }
     } catch (error) { if (!signal.aborted && version === revision) results.replaceChildren(notice(error.message, true)); }
