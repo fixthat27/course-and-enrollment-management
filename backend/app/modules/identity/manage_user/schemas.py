@@ -51,10 +51,24 @@ class StudentCreate(AccountCreate):
     profile: StudentProfileCreate = Field(default_factory=StudentProfileCreate)
 
 
+class LecturerProfileCreate(InputModel):
+    """Department used to issue the lecturer login."""
+
+    department_id: int = Field(gt=0)
+
+
+class LecturerCreate(AccountCreate):
+    """A lecturer receives credentials at their personal address."""
+
+    role: Literal["Lecturer"]
+    personal_email: EmailStr = Field(max_length=254)
+    profile: LecturerProfileCreate = Field(...)
+
+
 class UserCreate(AccountCreate):
     """Manager supplies login credentials for staff accounts."""
 
-    role: Literal["Lecturer", "Manager"]
+    role: Literal["Manager"]
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
 
@@ -109,7 +123,7 @@ class UserListResponse(BaseModel):
     offset: int
 
 
-UserRegister = StudentCreate | UserCreate
+UserRegister = StudentCreate | LecturerCreate | UserCreate
 
 
 UserUpdateRequest = UserUpdate

@@ -140,6 +140,11 @@ def next_student_number(cursor, year):
     """, f"SV{year}" + "[0-9]" * 5).fetchval()
 
 
+def department_email(cursor, department_id):
+    return cursor.execute("SELECT email FROM dbo.Departments WITH (HOLDLOCK) WHERE id = ?",
+                          department_id).fetchval()
+
+
 def next_staff_code(cursor, role):
     """Lock the role's code range, counting legacy numeric suffixes such as MGR003."""
     table = PROFILE_TABLES[role]
@@ -187,7 +192,7 @@ def insert_profile(cursor, user_id, role, profile):
     """
     table = PROFILE_TABLES[role]
     fields = {key: value for key, value in profile.items() if key in PROFILE_FIELDS[role]}
-    if role == "Student":
+    if role in ("Student", "Lecturer"):
         fields["personal_email"] = profile["personal_email"]
     columns = ", ".join(fields)
     placeholders = ", ".join("?" for _ in fields)

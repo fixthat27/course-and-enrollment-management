@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, Path
 
-from .schemas import StudentCreate, UserCreate, UserFilterQuery, UserListResponse, UserResponse, UserUpdate
+from .schemas import UserRegister, UserFilterQuery, UserListResponse, UserResponse, UserUpdate
 from app.modules.identity.auth.dependencies import require_roles
 from app.modules.identity.http import IdentityRoute
 from app.modules.identity.manage_user import service
@@ -32,7 +32,7 @@ def get_user(user_id: int = Path(gt=0)):
 
 @users_router.post("", response_model=UserResponse, status_code=201, deprecated=True)
 @manager_router.post("", response_model=UserResponse, status_code=201, summary="Create account and profile atomically")
-def create_user(payload: StudentCreate | UserCreate):
+def create_user(payload: UserRegister):
     return service.create_user(payload)
 
 

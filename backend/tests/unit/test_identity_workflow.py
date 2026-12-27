@@ -30,11 +30,11 @@ def account_writer():
         yield account, profile
 
 
-@pytest.mark.parametrize("role,profile", [("Lecturer", {"lecturer_code": "GV1"}), ("Manager", {"manager_code": "QL1"})])
+@pytest.mark.parametrize("role,profile", [("Manager", {"manager_code": "QL1"})])
 def test_create_role_profile(role, profile, account_writer):
     data = UserCreate(email="test@example.com", password="Password123", full_name="Test", role=role, profile=profile)
     account, profile_insert = account_writer
-    with patch.object(service, "notify_student_created") as notify:
+    with patch.object(service, "notify_account_created") as notify:
         assert service.create_user(data) == USER
     notify.assert_not_called()
     cursor, values, hashed = account.call_args.args
@@ -125,7 +125,7 @@ def test_profile_insert_failure_rolls_back():
     payload = StudentCreate(personal_email=USER["email"], full_name=USER["full_name"])
     with patch("app.shared.database.transaction.get_connection", return_value=connection), \
             patch.object(repository, "get_user_by_email", return_value=None), \
-            patch.object(service, "notify_student_created") as notify:
+            patch.object(service, "notify_account_created") as notify:
         with pytest.raises(RuntimeError):
             service.create_user(payload)
     connection.rollback.assert_called_once()

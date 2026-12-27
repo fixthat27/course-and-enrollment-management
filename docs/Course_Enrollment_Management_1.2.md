@@ -261,6 +261,7 @@ Table Managers {
 Table Lecturers {
   id int [pk, ref: - Users.id, note: 'ON DELETE CASCADE']
   lecturer_code varchar(20) [not null, unique]
+  personal_email nvarchar(254)
   department_id int [ref: > Departments.id, note: 'ON DELETE SET NULL']
 }
 
@@ -681,7 +682,7 @@ Response 200:
 }
 ```
 
-Khi tạo Student, mặc định tài khoản Active, bậc học Undergraduate và năm nhập học là năm hiện tại ở Việt Nam. Có thể bỏ qua profile. Backend cấp mã SV + năm nhập học + 5 chữ số tăng dần từ 00001 theo năm, dưới khóa trong transaction tạo tài khoản. Student gửi personal_email thay cho thông tin đăng nhập, không gửi email, password hay profile.student_code. Backend sinh email đăng nhập theo tên và hậu tố mã sinh viên ở domain example.com, băm mật khẩu ngẫu nhiên và gửi thông tin đăng nhập đến email cá nhân sau commit. Lecturer/Manager vẫn gửi email và password. Khi bỏ qua mã, Lecturer nhận GVXXXX, Manager nhận MGRXXXX. Mỗi vai trò có dãy riêng từ 0001 đến 9999, tiếp theo hậu tố số lớn nhất đã có (kể cả MGR003). Cấp mã trong transaction có khóa, hết dãy trả 409 DUPLICATE_CODE. Bấm ảnh hoặc tên ở góc phải để xem hồ sơ từ GET /auth/me.
+Khi tạo Student, mặc định tài khoản Active, bậc học Undergraduate và năm nhập học là năm hiện tại ở Việt Nam. Có thể bỏ qua profile. Backend cấp mã SV + năm nhập học + 5 chữ số tăng dần từ 00001 theo năm, dưới khóa trong transaction tạo tài khoản. Student gửi personal_email thay cho thông tin đăng nhập, không gửi email, password hay profile.student_code. Backend sinh email đăng nhập theo tên và hậu tố mã sinh viên ở domain example.com, băm mật khẩu ngẫu nhiên và gửi thông tin đăng nhập đến email cá nhân sau commit. Lecturer gửi personal_email và profile.department_id của khoa có email hợp lệ. Backend cấp email dạng thinhpd.lecturer.soict00123@example.com từ tên, phần trước @ của email khoa và số thứ tự trong mã GV. Mật khẩu ngẫu nhiên gửi đến email cá nhân sau commit. Manager vẫn gửi email và password. Khi bỏ qua mã, Lecturer nhận GVXXXX, Manager nhận MGRXXXX. Mỗi vai trò có dãy riêng từ 0001 đến 9999, tiếp theo hậu tố số lớn nhất đã có (kể cả MGR003). Cấp mã trong transaction có khóa, hết dãy trả 409 DUPLICATE_CODE. Bấm ảnh hoặc tên ở góc phải để xem hồ sơ từ GET /auth/me.
 
 Response 201: user như login (không có token) và profile gồm `user_id`, `student_code`, `department_id`, `admission_year`. Với Lecturer, profile gồm `lecturer_code`, `department_id`; Manager gồm `manager_code`. Server sinh Users.id, trạng thái Active và password_hash. PATCH chỉ sửa trường được whitelist, không đổi role/id; profile phải khớp role. 409 DUPLICATE_EMAIL hoặc DUPLICATE_CODE nếu trùng.
 

@@ -52,7 +52,7 @@ Create example:
 
 Profile keys: Student = student_code, department_id, admission_year, status;
 Lecturer = lecturer_code, department_id; Manager = manager_code.
-Student creation assigns the student code, login email and password automatically. The personal email receives the credentials after commit. Staff creation still requires email and password. Student status defaults to
+Student creation assigns the student code, login email and password automatically. The personal email receives the credentials after commit. Lecturer creation requires personal_email and profile.department_id and issues credentials using the department email prefix. Manager creation still requires email and password. Student status defaults to
 Undergraduate in SQL Server. Account status defaults to Active.
 PATCH accepts full_name, dob, gender, status and profile; cannot change role,
 email or password. Null dob/gender/department/admission_year clears that field.
