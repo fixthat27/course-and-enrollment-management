@@ -63,6 +63,7 @@ For a fresh local database, run the following in one SQLCMD session from the rep
 :r database/script/06_functions.sql
 :r database/script/06_functions_tri.sql
 :r database/script/07_views.sql
+:r database/script/07_views_tri.sql
 :r database/script/08_procedures_triggers.sql
 :r database/script/08_procedures_triggers_tri.sql
 :r database/script/09_reports_analytics.sql
@@ -118,7 +119,7 @@ Use the demo password documented at the top of the seed script. These addresses 
 
 ### Current API coverage
 
-The catalog, current offerings, Manager CRUD, participation, assignment, both basic registration phases, six reports and legacy enrollment reads are registered. The portal also consumes the agreed contracts for the lecturer directory, schedule, history, teaching assignments, roster and grade editing. Those new backend endpoints are **pending**. The legacy array endpoints /student-enrollments and /student-enrollments/me are still available.
+The catalog, current offerings, Manager CRUD, participation, assignment, both basic registration phases, the student schedule and history, six reports and legacy enrollment reads are registered. The portal also consumes the agreed contracts for the lecturer directory, teaching assignments, roster and grade editing. Those new backend endpoints are **pending**. The legacy array endpoints /student-enrollments and /student-enrollments/me are still available.
 
 **Registration deadlines** — Run FastAPI with lifespan enabled. The worker checks the current term on startup and every 10 seconds. It confirms courses at course_reg_end and assigns seats at class_reg_end in selected_at, id order. Switching changes priority. Full classes leave requests Selected. Keep the term current until processing finishes. NULL windows do not trigger confirmation. Manual lock endpoints have been removed. The backend enforces the 25-credit limit on selection and again on confirmation. A student whose selection fails any check stays Selected as a whole. The letter-grade trigger, public directory, SQL roles and SMTP belong to the other modules. See the [owner and DTO checklist](docs/INTEGRATION_HANDOFF.md).
 

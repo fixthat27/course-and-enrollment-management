@@ -28,9 +28,9 @@ Dùng `dbo.vw_PublicLecturers`, `dbo.fn_RemoveVietnameseDiacritics`, COLLATE Vie
 
 Thịnh bàn giao RBAC theo least privilege, không có secret trong script. SMTP dùng smtplib, biến môi trường và mock test. Sự kiện gửi mail vẫn chờ nhóm chốt.
 
-## 4. Trí · Đã có request và giới hạn tín chỉ, lịch và lịch sử chờ backend
+## 4. Trí · Đã có backend
 
-SQL nằm trong `06_functions_tri.sql` và `08_procedures_triggers_tri.sql`, chạy ngay sau file nền cùng số. API đăng ký cần các file này. Test: `tests/unit/test_registration.py` và `tests/integration/test_course_requests_sqlserver.py`.
+SQL nằm trong `06_functions_tri.sql`, `07_views_tri.sql` và `08_procedures_triggers_tri.sql`, chạy ngay sau file nền cùng số. API đăng ký cần các file này. Test: `tests/unit/test_registration.py`, `tests/unit/test_student_records.py`, `tests/integration/test_course_requests_sqlserver.py` và `tests/integration/test_student_records_sqlserver.py`.
 
 - `GET /student/course-requests` nhận term_id?, q? (mã hoặc tên học phần), term?, limit, offset. Giữ tất cả field Q07 cũ, có term_id và credits trong từng dòng, term_credits ở cấp trang. Khi truyền term_id, tổng Selected + Locked của toàn kỳ trước q và phân trang, kể cả khi trang rỗng. Nếu không có term_id, trả null. FE tạm tra credits theo course_code trong catalog đăng nhập khi backend chưa trả tổng. Nếu không thể xác minh đầy đủ thì hiện dấu gạch.
 - `POST /student/course-requests` nhận {offering_id}, trả CourseRequest. `DELETE /student/course-requests/{id}` chỉ cho Selected. FastAPI tự chốt toàn bộ lựa chọn hợp lệ theo Student và kỳ khi đến course_reg_end.
@@ -83,4 +83,4 @@ Khánh bàn giao `vw_ClassOccupancy`, `sp_LockClassRequest` với OUTPUT enrollm
 
 - Kiểm tra OpenAPI và chạy [bộ test nền](../README.md) trên CEM_Courses_Test trống. Hai test deadline kiểm tra tự chốt, trùng lịch, chỗ cuối, quét lặp và khóa điều phối qua hai connection.
 - Chạy [bộ kiểm thử đồng thời](CLASS_REGISTRATION.md) riêng trên CEM_Registration_Test có schema mới. Không dùng DB cũ thiếu is_current hoặc các cột thời gian.
-- Backend đã chặn vượt 25 tín chỉ khi chọn và khi chốt. Các API danh bạ, lịch, lịch sử, lớp giảng dạy, roster và ghi điểm ở mục 3–5 là contract bàn giao, chưa có trong OpenAPI của nhánh này.
+- Backend đã chặn vượt 25 tín chỉ khi chọn và khi chốt. Các API danh bạ, lớp giảng dạy, roster và ghi điểm ở mục 3 và 5 là contract bàn giao, chưa có trong OpenAPI của nhánh này.
