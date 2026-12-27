@@ -8,12 +8,12 @@ from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
 import pytest
+import pyodbc
 
 from app.main import app
 from app.shared.config import DB_NAME, DB_SERVER
 from app.modules.identity.auth.tokens import create_access_token
 from app.modules.identity.manage_user import repository as identity_repository
-from app.modules.courses.catalog import repository as catalog_repository
 from app.modules.courses.catalog import service as catalog_service
 from app.modules.courses.offerings import service as offering_service
 from app.modules.courses.participation import service as participation_service
@@ -32,7 +32,7 @@ BASE = "/api/v1/courses"
 
 
 @pytest.fixture
-def db(monkeypatch):
+def db(monkeypatch, request):
     """Exercise real DDL in a dedicated empty local database, rolling back all tests."""
     if DB_NAME != "CEM_Courses_Test" or DB_SERVER.lower().split("\\")[0] not in {".", "localhost", "127.0.0.1"}:
         pytest.fail("Use the dedicated local CEM_Courses_Test database")
@@ -46,7 +46,26 @@ def db(monkeypatch):
         cursor.execute("SET QUOTED_IDENTIFIER ON")
         cursor.execute("SET LOCK_TIMEOUT 5000")
         cursor.execute("BEGIN TRANSACTION")
-        for name in ("02_tables.sql", "03_constraints.sql", "04_indexes.sql", "05_data.sql"):
+        if getattr(request, "param", None) == "pre_upgrade":
+            # Historical columns used by the migration, without duplicating the entire old DDL.
+            cursor.execute("""
+                CREATE TABLE dbo.Lecturers (id INT PRIMARY KEY);
+                CREATE TABLE dbo.Students (id INT PRIMARY KEY);
+                CREATE TABLE dbo.Terms (id INT PRIMARY KEY, academic_year INT, semester INT);
+                CREATE TABLE dbo.Courses (id INT PRIMARY KEY, course_code VARCHAR(10) UNIQUE);
+                INSERT dbo.Terms VALUES (1,2025,1),(2,2026,1);
+                INSERT dbo.Courses VALUES (1,'ONE'),(2,'TWO');
+            """)
+            remaining = (SCRIPTS / "02_tables.sql").read_text().split("CREATE TABLE dbo.CourseOfferings")[1]
+            for batch in re.split(r"(?im)^GO\s*$", "CREATE TABLE dbo.CourseOfferings" + remaining):
+                if batch.strip():
+                    cursor.execute(batch)
+            yield connection
+            return
+        for name in (
+            "02_tables.sql", "03_constraints.sql", "04_indexes.sql", "05_data.sql",
+            "06_functions.sql", "07_views.sql", "08_procedures_triggers.sql", "09_reports_analytics.sql",
+        ):
             for batch in re.split(r"(?im)^GO\s*$", (SCRIPTS / name).read_text(encoding="utf-8-sig")):
                 if batch.strip():
                     cursor.execute(batch)
@@ -89,33 +108,35 @@ def test_participation_batch_and_pair_commands(db):
     assert first == {"id": first["id"], **payload}
     detail = f"{BASE}/lecturer-participations/{first['id']}"
     assert client.get(detail).json()["course_id"] == ["1"]
-    courses = client.get(BASE, params={"lecturer_name": lecturer})
-    assert courses.status_code == 200, courses.text
-    assert [c["id"] for c in courses.json()] == [1, 2, 4]
+    def participating_ids():
+        return [r[0] for r in db.cursor().execute(
+            "SELECT course_id FROM dbo.LecturersCourseParticipations WHERE lecturer_id=? ORDER BY course_id", 7
+        )]
+
+    assert participating_ids() == [1, 2, 4]
 
     # Course 3 is new, course 4 already exists. Both must retain their pre-command state.
     conflict = {**payload, "course_id": ["3", "4"], "course_name": titles[2:]}
     assert client.post(f"{BASE}/lecturer-participations", json=conflict).status_code == 409
-    assert [c["id"] for c in catalog_service.list_courses(lecturer_name=lecturer)] == [1, 2, 4]
+    assert participating_ids() == [1, 2, 4]
     assert client.patch(detail, json=payload).status_code == 422
     patch = {**payload, "course_id": ["3"], "course_name": titles[2:3]}
     assert client.patch(detail, json=patch).json()["course_id"] == ["3"]
     deleted = client.delete(detail)
     assert deleted.status_code == 204 and not deleted.content
     assert client.get(detail).status_code == 404
-    assert [c["id"] for c in catalog_service.list_courses(lecturer_name=lecturer)] == [2, 4]
+    assert participating_ids() == [2, 4]
 
 
-def test_get_all_courses_filters_participation_by_exact_lecturer_name(db):
-    lecturer = db.cursor().execute("SELECT full_name FROM dbo.Users WHERE id = ?", 7).fetchval()
-    other_course_code = catalog_service.get_course(1)["course_code"]
-
-    # Lecturer 7 participates in course 4, whose class is assigned to lecturer 6.
-    courses = catalog_repository.get_all_courses(lecturer_name=lecturer)
-    assert [course["id"] for course in courses] == [4]
-    assert catalog_repository.get_all_courses(lecturer_name=lecturer[:-1]) == []
-    assert catalog_repository.get_all_courses(lecturer_name=f"{lecturer[:-1]}%") == []
-    assert catalog_repository.get_all_courses(course_code=other_course_code, lecturer_name=lecturer) == []
+def test_public_lecturers_include_active_participants_only(db):
+    client = authorized_client(9)
+    response = client.get(BASE + "/4/lecturers")
+    assert response.status_code == 200, response.text
+    contacts = response.json()["items"]
+    assert {r["lecturer_code"] for r in contacts} == {"GV2001", "GV4001"}
+    assert set(contacts[0]) == {"lecturer_code", "full_name", "email", "department_name"}
+    assert "GV3001" not in client.get(BASE + "/5/lecturers").text
+    assert client.get(BASE + "/20/lecturers").status_code == 404
 
 
 def test_class_assignment_and_schedule(db):
@@ -144,7 +165,7 @@ def test_class_assignment_and_schedule(db):
 
 def test_create_course_checks_code_and_returns_department_name(db):
     client = authorized_client()
-    payload = {"course_code": "LAB_NEW", "title": "Database Lab", "department_id": 2, "credits": 3}
+    payload = {"course_code": "LAB_NEW", "title": "Database Lab", "department_id": 2, "credits": 3, "progress_weight": 0.4, "final_weight": 0.6}
     expected_name = db.cursor().execute("SELECT name FROM dbo.Departments WHERE id = ?", 2).fetchval()
 
     response = client.post(BASE, json=payload)
@@ -199,13 +220,13 @@ def test_update_course_rejects_invalid_changes_without_writing(db):
 
 
 def test_catalog_term_and_offering_commands(db):
-    course = catalog_service.create_course(dict(course_code="LAB_01", title="Lab [%]", credits=1, department_id=1))
+    course = catalog_service.create_course(dict(course_code="LAB_01", title="Lab [%]", credits=1, progress_weight=0.4, final_weight=0.6, department_id=1))
     other_department = db.cursor().execute("SELECT name FROM dbo.Departments WHERE id = ?", 2).fetchval()
     courses = catalog_service.list_courses(
         course_code="LAB", course_title="Lab", department_name=course["department_name"],
     )
     assert [c["id"] for c in courses] == [course["id"]]
-    assert catalog_service.list_courses(course_code="LAB", department_name=other_department) == []
+    assert catalog_service.list_courses(course_code="LAB_01", department_name=other_department) == []
 
     existing_offering = offering_service.get_course_offering(1)
 
@@ -238,7 +259,7 @@ def expected_offering(offering_id, course_id, term_id, status, class_count):
         "id": offering_id, "course_code": course["course_code"],
         "course_name": course["title"], "description": course["description"], "credits": course["credits"],
         "department_name": course["department_name"], "course_status": course["status"],
-        "term": term["academic_year"] * 10 + term["semester"], "status": status, "class_count": class_count,
+        "is_current": term["is_current"], "term": term["academic_year"] * 10 + term["semester"], "status": status, "class_count": class_count,
     }
 
 
@@ -259,7 +280,7 @@ def test_offering_detail_counts_all_classes_including_closed(db):
     assert listing.status_code == 200, listing.text
     items = {item["id"]: item for item in listing.json()}
     for expected in (
-        expected_offering(1, 1, 1, "Open", 2),
+        expected_offering(1, 1, 1, "Open", 6),
         expected_offering(empty_id, 1, 2, "Ongoing", 0),
     ):
         response = client.get(f"{path}/{expected['id']}")
@@ -276,8 +297,8 @@ def test_get_offerings_combines_case_insensitive_like_filters(db):
     cases = [
         ({"course_code": "t30"}, [1, 2, other_offering]),
         ({"course_title": "Ữ LIỆ"}, [1, 2, other_offering]),
-        ({"department_name": "ÔNG NGHỆ"}, [1, 2, 3, other_offering]),
-        ({"term": "025"}, [other_offering]),
+        ({"department_name": "ÔNG NGHỆ", "course_code": "IT"}, [1, 2, 3, other_offering]),
+        ({"term": "025", "course_code": "IT"}, [other_offering]),
         ({"course_code": "301", "course_title": "SỞ", "department_name": "Thông", "term": "261"}, [1]),
         ({"course_code": "t30", "department_name": "Điện"}, []),
     ]
@@ -362,7 +383,7 @@ def test_manager_catalog_to_assignment_and_removal(db):
     term = create("/terms", academic_year=2040, semester=1)
     period = f"{MANAGER}/terms/{term['id']}"
     assert client.patch(period, json={"semester": 2}).json()["semester"] == 2
-    course = create("/courses", course_code="DEMO", title="Test", credit=3, department_id=department["id"])
+    course = create("/courses", course_code="DEMO", title="Test", credit=3, progress_weight=0.4, final_weight=0.6, department_id=department["id"])
     assert course["credit"] == 3
     catalog = f"{MANAGER}/courses/{course['id']}"
     assert client.patch(catalog, json={"credit": 4}).json()["credit"] == 4
@@ -438,7 +459,7 @@ def test_catalog_auth_visibility_and_paging(db):
         check_error(reader.get(MANAGER + "/classes"), 403, "FORBIDDEN")
         assert reader.get(BASE + "/1").status_code == 404
         assert reader.get(BASE + "/offerings/2").status_code == 404
-        assert {row["id"] for row in reader.get(BASE + "/offerings").json()} == {3, 4, 5}
+        assert {row["id"] for row in reader.get(BASE + "/offerings").json()} == set(range(3, 20))
         assert not reader.get(BASE, params={"q": "IT3011"}).json()
     assert client.get(BASE + "/1").json()["status"] == "Inactive"
     assert client.get(BASE + "/classes/1").json()["capacity"] == 60
@@ -462,3 +483,235 @@ def test_invalid_assignment_and_offering_edits_are_atomic(db):
     parent = f"{MANAGER}/offerings/{offering['id']}"
     check_error(client.patch(parent, json={"course_id": 2}), 409, "COURSE_INACTIVE")
     assert client.get(parent).json() == offering
+
+
+def test_seed_integrity_and_demo_states(db):
+    cursor = db.cursor()
+    assert cursor.execute("SELECT * FROM dbo.vw_IntegrityIssues").fetchall() == []
+    assert cursor.execute("SELECT COUNT(*) FROM dbo.Terms WHERE is_current=1").fetchval() == 1
+    assert cursor.execute("SELECT COUNT(*) FROM dbo.StudentCourseRequests").fetchval() >= 100
+    assert [tuple(row) for row in cursor.execute("""
+        SELECT enrolled_count, remaining_seats FROM dbo.vw_ReportClassCapacity
+        WHERE class_id IN (41,42,43) ORDER BY class_id
+    """)] == [(0,25),(1,1),(1,0)]
+    assert [tuple(row) for row in cursor.execute("""
+        SELECT b.class_code, IIF(b.start_time < a.end_time AND a.start_time < b.end_time,1,0)
+        FROM dbo.CourseClasses a JOIN dbo.CourseClasses b ON b.day_of_week=a.day_of_week
+        JOIN dbo.CourseOfferings oa ON oa.id=a.offering_id
+        JOIN dbo.CourseOfferings ob ON ob.id=b.offering_id AND ob.term_id=oa.term_id
+        WHERE a.class_code='IT3011-01' AND b.class_code IN ('IT3020-02','IT3020-03')
+          AND a.status='Open' AND b.status='Open' AND oa.course_id<>ob.course_id
+        ORDER BY b.class_code
+    """)] == [('IT3020-02',1),('IT3020-03',0)]
+    assert cursor.execute("SELECT COUNT(*) FROM dbo.vw_ReportCourseDemand WHERE previous_enrolled > 0").fetchval()
+    assert cursor.execute("SELECT COUNT(*) FROM dbo.vw_ReportLecturerWorkload WHERE class_count = 0").fetchval()
+    assert cursor.execute("SELECT COUNT(*) FROM dbo.vw_ReportGradeRankings WHERE score_rank > 1").fetchval()
+    assert cursor.execute("SELECT COUNT(*) FROM dbo.vw_ReportGradeStatistics WHERE graded > 1").fetchval()
+
+
+def test_term_switch_windows_and_archives(db):
+    client = authorized_client()
+    path = MANAGER + "/terms/2"
+    body = {"is_current": True, "course_reg_start": "2026-01-01T07:00:00+07:00",
+            "course_reg_end": "2026-01-02T07:00:00+07:00"}
+    response = client.patch(path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["course_reg_start"] == "2026-01-01T00:00:00Z"
+    assert [r["id"] for r in client.get(MANAGER + "/terms?is_current=true").json()["items"]] == [2]
+    assert client.patch(path, json={"course_reg_end": None}).status_code == 422
+    assert client.patch(path, json={"course_reg_end": body["course_reg_start"]}).status_code == 422
+    assert client.patch(path, json={"course_reg_start": None, "course_reg_end": None}).json()["course_reg_open"] is False
+    assert authorized_client(9).get(BASE + "/offerings").json() == []
+    assert client.get(MANAGER + "/terms?sort=semester").json()["items"][0]["semester"] == 3
+    assert client.get(MANAGER + "/terms?term=20261").json()["total"] == 1
+    assert client.get(MANAGER + "/classes?archive=true&q=IT3011").json()["total"] == 1
+    assert client.get(MANAGER + "/offerings?archive=true&q=LAB6").json()["total"] == 2
+    assert client.get(MANAGER + "/classes", params={"q": "%"}).json()["total"] == 0
+    assert client.get(MANAGER + "/courses?inactive_only=true").json()["total"] == 1
+    assert client.get(MANAGER + "/classes?is_current=false").json()["total"] > 0
+
+
+def test_weights_and_priority(db):
+    client = authorized_client()
+    changes = {"progress_weight": 0, "final_weight": 1}
+    assert client.get(MANAGER + "/courses/1").json()["weights_locked"]
+    for base in (BASE, MANAGER + "/courses"):
+        check_error(client.patch(base + "/1", json=changes), 409, "RESOURCE_IN_USE")
+        check_error(client.patch(base + "/5", json=changes), 409, "RESOURCE_IN_USE")
+    check_error(client.patch(BASE + "/5", json={"progress_weight": 0.5}), 409, "RESOURCE_IN_USE")
+    rows = authorized_client(9).get(BASE + "/offerings").json()
+    assert all(row["is_current"] for row in rows)
+    assert [r["department_id"] == 1 for r in rows] == sorted([r["department_id"] == 1 for r in rows], reverse=True)
+    assert authorized_client(9).get(BASE, params={"q":"_"}).json() == []
+
+
+def test_weights_fixed_from_creation_until_unreferenced_course_is_deleted(db):
+    client = authorized_client()
+    path = MANAGER + "/courses"
+    payload = dict(course_code="FIXED", title="Original", credit=3, department_id=1,
+                   progress_weight=0.4, final_weight=0.6)
+    first = client.post(path, json=payload)
+    assert first.status_code == 201 and first.json()["weights_locked"]
+    item = f"{path}/{first.json()['id']}"
+    changed = dict(progress_weight=0.2, final_weight=0.8)
+    check_error(client.patch(item, json={**changed, "title": "Rejected"}), 409, "RESOURCE_IN_USE")
+    assert client.get(item).json() == first.json()
+    assert client.patch(item, json={"progress_weight": 0.4, "title": "Allowed"}).json()["title"] == "Allowed"
+    assert client.delete(item).status_code == 204
+    second = client.post(path, json={**payload, **changed})
+    assert second.status_code == 201 and second.json()["id"] != first.json()["id"]
+    assert second.json()["progress_weight"] == 0.2
+    check_error(client.delete(path + "/1"), 409, "RESOURCE_IN_USE")
+
+
+def test_report_pages(db):
+    client = authorized_client()
+    for key in ("class-capacity", "course-demand", "enrollments", "lecturer-workload",
+                "grade-statistics", "grade-rankings"):
+        url = MANAGER + "/reports/" + key
+        result = client.get(url, params={"term_id":2, "limit":1})
+        assert result.status_code == 200, result.text
+        assert len(result.json()["items"]) == 1 and result.json()["total"] > 1
+        empty = client.get(url, params={"term_id":2,"offset":999}).json()
+        assert not empty["items"] and empty["total"] == result.json()["total"]
+    stats = client.get(MANAGER + "/reports/grade-statistics?term_id=1&limit=100").json()["items"]
+    first = next(item for item in stats if item["class_id"] == 1)
+    assert first["average"] == first["median"] == 9.25
+    assert first["modes"] == [9, 9.5] and first["variance"] == 0.125
+    empty = next(item for item in stats if item["class_id"] == 41)
+    assert empty["average"] is None and empty["modes"] == []
+    demand = client.get(MANAGER + "/reports/course-demand?term_id=1").json()["items"]
+    sample = next(item for item in demand if item["offering_id"] == 1)
+    assert (sample["total_course_requests"], sample["locked_requests"], sample["enrolled_count"]) == (8, 7, 5)
+    assert any(item["conversion_percent"] is None for item in demand)
+    assert client.get(MANAGER + "/reports/enrollments?term_id=1&status=Dropped").json()["total"] == 1
+
+
+@pytest.mark.parametrize("db", ["pre_upgrade"], indirect=True)
+@pytest.mark.parametrize("complete", [True, False])
+def test_upgrade_existing_course_mapping(db, complete):
+    cursor = db.cursor()
+    migration = (SCRIPTS.parent / "migrations/001_term_windows_course_weights.sql").read_text()
+    mapping = "INSERT #CourseWeights VALUES ('ONE',0.4,0.6)" + (",('TWO',0,1)" if complete else "")
+    migration = migration.replace("@current_term_id INT = NULL", "@current_term_id INT = 2").replace(
+        "-- INSERT #CourseWeights (course_code, progress_weight, final_weight) VALUES (...);", mapping + ";"
+    )
+    if not complete:
+        with pytest.raises(pyodbc.Error, match="51002"):
+            cursor.execute(migration)
+        # ODBC may already have started another transaction. The rejected batch
+        # must roll back the fixture DDL in its enclosing test transaction too.
+        assert cursor.execute("SELECT OBJECT_ID('dbo.Courses')").fetchval() is None
+        return
+    cursor.execute(migration)
+    assert cursor.execute("SELECT id FROM dbo.Terms WHERE is_current = 1").fetchval() == 2
+    assert cursor.execute("SELECT final_weight FROM dbo.Courses WHERE id = 2").fetchval() == 1
+    assert cursor.execute("""
+        SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Courses')
+        AND name IN ('progress_weight','final_weight') AND is_nullable=0 AND default_object_id=0
+    """).fetchval() == 2
+
+
+@pytest.mark.parametrize("command,code", [
+    ("UPDATE dbo.Courses SET progress_weight=0.5,final_weight=0.5 WHERE id IN (1,5)", "51101"),
+    ("UPDATE dbo.Courses SET progress_weight=0.5,final_weight=0.5 WHERE id=5", "51101"),
+    ("UPDATE dbo.CourseOfferings SET term_id=2 WHERE id=1", "51102"),
+    ("UPDATE dbo.CourseClasses SET capacity=1 WHERE id IN (1,41)", "51103"),
+    ("UPDATE dbo.CourseClasses SET offering_id=2 WHERE id=41", "51103"),
+    ("UPDATE dbo.Terms SET is_current=1 WHERE id=2", "UX_Terms_Current"),
+    ("UPDATE dbo.Terms SET course_reg_end=NULL WHERE id=1", "CK_Terms_CourseWindow"),
+    ("UPDATE dbo.Courses SET progress_weight=0.9 WHERE id=5", "CK_Courses_Weights"),
+])
+def test_direct_database_guards(db, command, code):
+    with pytest.raises(pyodbc.Error, match=code):
+        cursor = db.cursor().execute(command)
+        while cursor.nextset():
+            pass
+
+
+def test_windows_do_not_mutate_catalog_or_drafts(db):
+    client = authorized_client()
+    path = MANAGER + "/terms/1"
+    assert client.get(path).json()["class_reg_open"] is True
+    assert client.patch(MANAGER + "/classes/41", json={"status": "Closed"}).status_code == 200
+    past = {"class_reg_start": "2000-01-01T00:00:00Z", "class_reg_end": "2000-01-02T00:00:00Z"}
+    term = client.patch(path, json=past).json()
+    assert term["is_current"] and not term["class_reg_open"] and term["course_reg_open"]
+    assert client.patch(path, json={"is_current": False}).status_code == 200
+    assert client.get(MANAGER + "/terms?is_current=true").json()["total"] == 0
+    assert client.patch(path, json={"is_current": True}).status_code == 200
+    assert client.get(MANAGER + "/classes/41").json()["status"] == "Closed"
+    assert db.cursor().execute("SELECT status FROM dbo.StudentClassRequests WHERE id=11").fetchval() == "Selected"
+    assert client.patch(path, json={"course_reg_start": "2026-01-01T12:00:00"}).status_code == 422
+
+
+def test_filters_sort_and_literal_characters(db):
+    client = authorized_client()
+    result = client.get(MANAGER + "/classes?limit=100")
+    expected = db.cursor().execute("""
+        SELECT cl.id FROM dbo.CourseClasses cl
+        JOIN dbo.CourseOfferings o ON o.id=cl.offering_id
+        JOIN dbo.Courses c ON c.id=o.course_id JOIN dbo.Departments d ON d.id=c.department_id
+        ORDER BY d.name,cl.class_code,cl.id
+    """)
+    assert [r["id"] for r in result.json()["items"]] == [r[0] for r in expected]
+    body = {"course_code": "LAB_A", "title": "Test [100%]", "credit": 1, "department_id": 1,
+            "progress_weight": 1, "final_weight": 0}
+    assert client.post(MANAGER + "/courses", json=body).status_code == 201
+    for literal in ["_", "[", "%", "[100%]"]:
+        assert [r["course_code"] for r in client.get(BASE, params={"q":literal}).json()] == ["LAB_A"]
+    assert client.get(MANAGER + "/classes", params={"q":"%' OR 1=1 --"}).json()["total"] == 0
+
+
+def test_deadline_priority_and_schedule(db):
+    from app.modules.registration.confirmation.worker import process_deadlines
+    from app.modules.registration.course.service import create_course_request, delete_course_request
+    from app.modules.registration.exceptions import RegistrationError
+
+    classes = import_module("app.modules.registration.class.service")
+    cursor = db.cursor()
+    a = create_course_request(45, 1)["id"]
+    b = create_course_request(45, 2)["id"]
+    other = create_course_request(44, 2)["id"]
+    process_deadlines()
+    assert cursor.execute("SELECT status FROM dbo.StudentCourseRequests WHERE id=?", a).fetchval() == "Selected"
+    with pytest.raises(RegistrationError) as error:
+        classes.create_class_request(45, a, 1)
+    assert error.value.code == "COURSE_REQUEST_NOT_LOCKED"
+    cursor.execute("UPDATE dbo.Terms SET course_reg_end=SYSUTCDATETIME() WHERE id=1")
+    with pytest.raises(RegistrationError) as error:
+        delete_course_request(45, a)
+    assert error.value.code == "REGISTRATION_CLOSED"
+    process_deadlines()
+    cursor.execute("UPDATE dbo.CourseClasses SET capacity=1 WHERE id=46")
+    classes.create_class_request(45, a, 1)
+    with pytest.raises(RegistrationError) as error:
+        classes.create_class_request(45, b, 45)
+    assert error.value.code == "SCHEDULE_CONFLICT"
+    winner = classes.create_class_request(45, b, 46)["id"]
+    with pytest.raises(RegistrationError) as error:
+        classes.replace_class_request(45, winner, 45)
+    assert error.value.code == "SCHEDULE_CONFLICT"
+    loser = classes.create_class_request(44, other, 46)["id"]
+    cursor.execute("UPDATE dbo.Terms SET class_reg_end=SYSUTCDATETIME() WHERE id=1")
+    with pytest.raises(RegistrationError) as error:
+        classes.delete_class_request(45, winner)
+    assert error.value.code == "REGISTRATION_CLOSED"
+    process_deadlines()
+    process_deadlines()
+    assert [tuple(row) for row in cursor.execute("""
+        SELECT xr.id,xr.status,xr.class_id,e.status FROM dbo.StudentClassRequests xr
+        LEFT JOIN dbo.StudentEnrollments e ON e.class_request_id=xr.id
+        WHERE xr.id IN (?,?) ORDER BY xr.id
+    """,winner,loser)] == [(winner,"Locked",46,"Verified"),(loser,"Selected",46,None)]
+
+
+def test_only_one_deadline_coordinator_can_run(db):
+    from contextlib import closing
+    from app.modules.registration.confirmation.repository import acquire_due_term
+
+    assert acquire_due_term(db.cursor()).id == 1
+    with closing(get_connection()) as other:
+        other.cursor().execute("SET LOCK_TIMEOUT 2000")
+        assert acquire_due_term(other.cursor()) is None
+        other.rollback()

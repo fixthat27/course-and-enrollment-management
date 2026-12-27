@@ -8,6 +8,8 @@ from app.modules.registration.exceptions import (
 )
 from app.modules.registration.service import (
     list_request_progress,
+    require_window,
+    parent_offering,
     owned_course_request,
     student_write,
 )
@@ -25,9 +27,11 @@ def create_course_request(student_id, offering_id):
         offering = repository.get_offering(cursor, offering_id)
         if offering is None:
             raise RegistrationError("OFFERING_NOT_FOUND", "Offering was not found.", 404)
+        require_window(cursor, offering, "course")
         if feature_repository.course_request_exists(cursor, student_id, offering_id):
             raise RegistrationError("COURSE_ALREADY_SELECTED", "Course is already selected.", 409)
         check_offering_eligibility(offering)
+        require_window(cursor, offering, "course")
         with duplicate_selection("COURSE_ALREADY_SELECTED", "Course is already selected."):
             return feature_repository.insert_course_request(cursor, student_id, offering_id)
 
@@ -36,9 +40,12 @@ def create_course_request(student_id, offering_id):
 def delete_course_request(student_id, request_id):
     with student_write(student_id) as cursor:
         request = owned_course_request(cursor, student_id, request_id)
+        offering = parent_offering(cursor, request)
+        require_window(cursor, offering, "course")
         check_selected(request)
         if request["locked_at"] is not None or feature_repository.course_request_has_dependents(cursor, request_id):
             raise integrity_error("Selected course request has a lock timestamp or dependents", request_id)
+        require_window(cursor, offering, "course")
         with delete_guard():
             if not feature_repository.delete_course_request(cursor, request_id):
                 raise integrity_error("Course request changed during removal", request_id)

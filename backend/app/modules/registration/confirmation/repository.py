@@ -108,19 +108,38 @@ def insert_enrollment(cursor, course_request_id, class_request_id):
     return fetch_one_dict(cursor)
 
 
-def has_schedule_conflict(cursor, student_id, term_id, target):
-    """Check BR-17 while the caller holds the student's write lock and target class lock."""
-    cursor.execute("""
-        SELECT TOP (1) cl.id
-        FROM dbo.StudentCourseRequests cr
-        JOIN dbo.StudentClassRequests xr ON xr.course_request_id = cr.id
-        JOIN dbo.StudentEnrollments e ON e.class_request_id = xr.id AND e.course_request_id = cr.id
-        JOIN dbo.CourseClasses cl WITH (HOLDLOCK)
-            ON cl.id = xr.class_id AND cl.offering_id = cr.offering_id
-        JOIN dbo.CourseOfferings o WITH (HOLDLOCK) ON o.id = cl.offering_id
-        WHERE cr.student_id = ? AND o.term_id = ?
-          AND e.status IN ('Verified', 'Studying', 'Completed')
-          AND cl.day_of_week = ?
-          AND cl.start_time < ? AND ? < cl.end_time
-    """, student_id, term_id, target["day_of_week"], target["end_time"], target["start_time"])
-    return cursor.fetchone() is not None
+def acquire_due_term(cursor):
+    """One coordinator per DB, even with multiple ASGI workers. Hold term dates until done."""
+    result = cursor.execute("""
+        SET NOCOUNT ON;
+        DECLARE @result int;
+        EXEC @result=sys.sp_getapplock @Resource='RegistrationDeadlines',
+            @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=0;
+        SELECT @result;
+    """).fetchval()
+    if result < 0:
+        return None
+    return cursor.execute("""
+        SELECT id, IIF(course_reg_end<=SYSUTCDATETIME(),1,0) AS courses_due,
+                   IIF(class_reg_end<=SYSUTCDATETIME(),1,0) AS classes_due
+        FROM dbo.Terms WITH (HOLDLOCK) WHERE is_current=1
+    """).fetchone()
+
+
+def pending_students(cursor, term_id):
+    return cursor.execute("""
+        SELECT cr.student_id FROM dbo.StudentCourseRequests cr
+        JOIN dbo.CourseOfferings o ON o.id=cr.offering_id
+        WHERE o.term_id=? AND cr.status='Selected'
+        GROUP BY cr.student_id ORDER BY cr.student_id
+    """, term_id).fetchall()
+
+
+def pending_classes(cursor, term_id):
+    return cursor.execute("""
+        SELECT cr.student_id, xr.id FROM dbo.StudentClassRequests xr
+        JOIN dbo.StudentCourseRequests cr ON cr.id=xr.course_request_id
+        JOIN dbo.CourseOfferings o ON o.id=cr.offering_id
+        WHERE o.term_id=? AND cr.status='Locked' AND xr.status='Selected'
+        ORDER BY xr.selected_at, xr.id
+    """, term_id).fetchall()

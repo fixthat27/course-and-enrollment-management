@@ -13,6 +13,8 @@ from app.modules.identity.manage_user import repository as identity_repository
 from app.modules.registration import repository, service
 from app.modules.registration.confirmation import repository as confirmation_repository
 from app.modules.registration.course import repository as course_repository
+from app.modules.registration.confirmation.service import lock_class_request, lock_course_requests
+from app.modules.registration.exceptions import RegistrationError
 from app.modules.registration.schemas import RegistrationFilterQuery
 
 
@@ -73,6 +75,7 @@ def repo(db, read_db, monkeypatch):
                 stub = create_autospec(query)
                 monkeypatch.setattr(queries, name, stub)
                 setattr(mocked, name, stub)
+    mocked.window_open.return_value = True
     mocked.get_account.return_value = STUDENT
     mocked.get_student_profile.return_value = {"student_code": "S101", "conflicting_profile": False}
     mocked.course_request_exists.return_value = False
@@ -103,6 +106,12 @@ def client(repo, monkeypatch):
 def error(response, status, code):
     assert response.status_code == status, response.text
     assert response.json()["error"]["code"] == code
+
+
+def confirmation_error(operation, key, status, code):
+    with pytest.raises(RegistrationError) as caught:
+        operation(101, key)
+    assert (caught.value.status_code, caught.value.code) == (status, code)
 
 
 def use_locked_course(repo):
@@ -187,7 +196,7 @@ def test_ownership_checks_return_404(client, repo, db):
     error(client.delete(f"{COURSES}/999"), 404, "RESOURCE_NOT_FOUND")
     error(client.post(CLASSES, json={"course_request_id": 999, "class_id": 301}), 404, "RESOURCE_NOT_FOUND")
     error(client.patch(f"{CLASSES}/999", json={"class_id": 301}), 404, "RESOURCE_NOT_FOUND")
-    error(client.post(f"{CLASSES}/999/lock"), 404, "RESOURCE_NOT_FOUND")
+    confirmation_error(lock_class_request, 999, 404, "RESOURCE_NOT_FOUND")
     repo.get_owned_course_request.assert_called_with(db.cursor.return_value, 101, 999)
     repo.get_course_request_for_class.assert_called_with(db.cursor.return_value, 101, 999)
 
@@ -310,10 +319,10 @@ def test_term_lock_is_scoped_and_idempotent(client, repo, db):
     repo.term_exists.return_value = True
     repo.get_selected_course_requests.side_effect = [[eligible], []]
     repo.lock_selected_course_requests.return_value = [501]
-    assert client.post(f"{COURSES}/lock", json={"term_id": 3}).json() == {
+    assert lock_course_requests(101, 3) == {
         "term_id": 3, "locked_count": 1, "locked_request_ids": [501],
     }
-    assert client.post(f"{COURSES}/lock", json={"term_id": 3}).json() == {
+    assert lock_course_requests(101, 3) == {
         "term_id": 3, "locked_count": 0, "locked_request_ids": [],
     }
     repo.get_selected_course_requests.assert_called_with(db.cursor.return_value, 101, 3)
@@ -336,7 +345,7 @@ def test_term_lock_checks_all_requests_before_writing(client, repo, db):
     eligible = {**COURSE, **OFFERING, "id": 501, "has_dependents": False}
     repo.term_exists.return_value = True
     repo.get_selected_course_requests.return_value = [eligible, {**eligible, "id": 502, "offering_status": "Closed"}]
-    error(client.post(f"{COURSES}/lock", json={"term_id": 3}), 409, "OFFERING_CLOSED")
+    confirmation_error(lock_course_requests, 3, 409, "OFFERING_CLOSED")
     repo.lock_selected_course_requests.assert_not_called()
     db.rollback.assert_called_once()
 
@@ -344,7 +353,7 @@ def test_term_lock_checks_all_requests_before_writing(client, repo, db):
 def test_term_lock_rejects_selected_request_with_seed_like_dependents(client, repo):
     repo.term_exists.return_value = True
     repo.get_selected_course_requests.return_value = [{**COURSE, **OFFERING, "id": 501, "has_dependents": True}]
-    error(client.post(f"{COURSES}/lock", json={"term_id": 3}), 500, "DATA_INTEGRITY_ERROR")
+    confirmation_error(lock_course_requests, 3, 500, "DATA_INTEGRITY_ERROR")
     repo.lock_selected_course_requests.assert_not_called()
 
 
@@ -432,17 +441,16 @@ def test_class_availability_is_rechecked_at_lock(client, repo, class_status, occ
     use_locked_course(repo)
     repo.get_class.return_value = {**CLASS_ROW, "status": class_status}
     repo.count_class_enrollments.return_value = occupancy
-    error(client.post(f"{CLASSES}/601/lock"), status, code)
+    confirmation_error(lock_class_request, 601, status, code)
     repo.lock_class_request.assert_not_called()
     repo.insert_enrollment.assert_not_called()
 
 
 def test_class_lock_and_retry_share_one_transaction_each(client, repo, db):
     use_locked_course(repo)
-    response = client.post(f"{CLASSES}/601/lock")
-    assert response.status_code == 200
-    assert response.json()["class_request"]["status"] == "Locked"
-    assert response.json()["enrollment"] == {k: v for k, v in ENROLLMENT.items() if k != "course_request_id"}
+    response = lock_class_request(101, 601)
+    assert response["class_request"]["status"] == "Locked"
+    assert response["enrollment"] == ENROLLMENT
     repo.lock_class_request.assert_called_once_with(db.cursor.return_value, 601)
     repo.insert_enrollment.assert_called_once_with(db.cursor.return_value, 501, 601)
     db.commit.assert_called_once()
@@ -451,21 +459,18 @@ def test_class_lock_and_retry_share_one_transaction_each(client, repo, db):
     repo.get_class_request.return_value = repo.lock_class_request.return_value
     repo.get_enrollments_for_requests.return_value = [ENROLLMENT]
     repo.get_class.return_value = {**CLASS_ROW, "status": "Closed"}
-    repeated = client.post(f"{CLASSES}/601/lock")
-    assert repeated.status_code == 200
-    assert repeated.json() == response.json()
-    repo.has_schedule_conflict.assert_called_once_with(db.cursor.return_value, 101, 3, CLASS_ROW)
+    assert lock_class_request(101, 601) == response
+    repo.has_schedule_conflict.assert_called_once_with(db.cursor.return_value, 101, 3, CLASS_ROW, 601, False)
     repo.lock_class_request.assert_called_once()
     repo.insert_enrollment.assert_called_once()
     db.commit.assert_called_once()
 
 
-def test_enrollment_write_failure_rolls_back_and_hides_sql(client, repo, db):
+def test_internal_enrollment_write_failure_rolls_back(client, repo, db):
     use_locked_course(repo)
     repo.insert_enrollment.side_effect = pyodbc.IntegrityError("23000", "private SQL diagnostic (547)")
-    response = client.post(f"{CLASSES}/601/lock")
-    error(response, 500, "INTERNAL_ERROR")
-    assert "private SQL diagnostic" not in response.text
+    with pytest.raises(pyodbc.IntegrityError):
+        lock_class_request(101, 601)
     repo.lock_class_request.assert_called_once_with(db.cursor.return_value, 601)
     db.rollback.assert_called_once()
     db.commit.assert_not_called()
@@ -476,7 +481,7 @@ def test_enrollment_write_failure_rolls_back_and_hides_sql(client, repo, db):
 def test_deadlock_retries_the_whole_class_lock(client, repo, db):
     use_locked_course(repo)
     repo.insert_enrollment.side_effect = [pyodbc.OperationalError("40001", "deadlock (1205)"), ENROLLMENT]
-    assert client.post(f"{CLASSES}/601/lock").status_code == 200
+    assert lock_class_request(101, 601)["enrollment"] == ENROLLMENT
     assert repo.lock_class_request.call_count == 2
     assert repo.get_account.call_count == 2
     db.rollback.assert_called_once()
@@ -495,7 +500,7 @@ def test_inconsistent_existing_enrollments_are_not_repaired(client, repo, reques
     request = {**CLASS, "status": request_status, "locked_at": UTC_TIME if request_status == "Locked" else None}
     repo.get_class_request.return_value = request
     repo.get_enrollments_for_requests.return_value = enrollments
-    error(client.post(f"{CLASSES}/601/lock"), 500, "DATA_INTEGRITY_ERROR")
+    confirmation_error(lock_class_request, 601, 500, "DATA_INTEGRITY_ERROR")
     repo.insert_enrollment.assert_not_called()
 
 
@@ -506,7 +511,7 @@ def test_inconsistent_existing_enrollments_are_not_repaired(client, repo, reques
 def test_bad_class_relationship_is_rejected(client, repo, request_changes):
     use_locked_course(repo)
     repo.get_class_request.return_value = {**CLASS, **request_changes}
-    error(client.post(f"{CLASSES}/601/lock"), 500, "DATA_INTEGRITY_ERROR")
+    confirmation_error(lock_class_request, 601, 500, "DATA_INTEGRITY_ERROR")
     repo.insert_enrollment.assert_not_called()
 
 
@@ -519,7 +524,6 @@ def test_bad_class_relationship_is_rejected(client, repo, request_changes):
     ("post", CLASSES, {"course_request_id": 501, "class_id": 301, "status": "Locked"}),
     ("patch", f"{CLASSES}/601", {"class_id": None}),
     ("patch", f"{CLASSES}/601", {"class_id": 302, "selected_at": None}),
-    ("post", f"{COURSES}/lock", {"term_id": -1}),
     ("delete", f"{COURSES}/0", None),
     ("get", f"{COURSES}?limit=101", None),
     ("get", f"{CLASSES}?offset=-1", None),
@@ -536,14 +540,15 @@ def test_registration_operations_are_in_openapi_with_bearer_auth(client):
     paths = client.get("/openapi.json").json()["paths"]
     expected = {
         "/api/v1/offerings/{offering_id}/classes": {"get"},
-        COURSES: {"get", "post"}, f"{COURSES}/{{id}}": {"delete"}, f"{COURSES}/lock": {"post"},
-        CLASSES: {"get", "post"}, f"{CLASSES}/{{id}}": {"patch", "delete"}, f"{CLASSES}/{{id}}/lock": {"post"},
+        COURSES: {"get", "post"}, f"{COURSES}/{{id}}": {"delete"},
+        CLASSES: {"get", "post"}, f"{CLASSES}/{{id}}": {"patch", "delete"},
     }
     for path, methods in expected.items():
         assert set(paths[path]) == methods
         for method in methods:
             assert paths[path][method]["security"] == [{"HTTPBearer": []}]
-    assert "requestBody" not in paths[f"{CLASSES}/{{id}}/lock"]["post"]
+    assert f"{COURSES}/lock" not in paths
+    assert f"{CLASSES}/{{id}}/lock" not in paths
 
 
 @pytest.mark.parametrize("missing", [None, "day_of_week", "start_time", "end_time"])
@@ -553,7 +558,7 @@ def test_schedule_conflict_prevents_confirmation(client, repo, db, missing):
         repo.get_class.return_value = {**CLASS_ROW, missing: None}
     else:
         repo.has_schedule_conflict.return_value = True
-    error(client.post(f"{CLASSES}/601/lock"), 409, "SCHEDULE_CONFLICT")
+    confirmation_error(lock_class_request, 601, 409, "SCHEDULE_CONFLICT")
     repo.lock_class_request.assert_not_called()
     repo.insert_enrollment.assert_not_called()
     db.rollback.assert_called_once()
@@ -634,6 +639,25 @@ def test_unavailable_target_preserves_selection(client, repo, db, operation, cha
 def test_class_lock_rechecks_parent_eligibility(client, repo, changes, code):
     use_locked_course(repo)
     repo.get_offering.return_value = {**OFFERING, **changes}
-    error(client.post(f"{CLASSES}/601/lock"), 409, code)
+    confirmation_error(lock_class_request, 601, 409, code)
     repo.lock_class_request.assert_not_called()
     repo.insert_enrollment.assert_not_called()
+
+
+@pytest.mark.parametrize("method,path,payload", [
+    ("POST", COURSES, {"offering_id": 21}),
+    ("DELETE", COURSES + "/501", None),
+    ("POST", CLASSES, {"course_request_id": 501, "class_id": 301}),
+    ("PATCH", CLASSES + "/601", {"class_id": 301}),
+    ("DELETE", CLASSES + "/601", None),
+])
+def test_expired_window_blocks_student_writes(client, repo, method, path, payload):
+    repo.window_open.return_value = False
+    if path.startswith(CLASSES):
+        use_locked_course(repo)
+        if method == "POST":
+            repo.get_class_request.return_value = None
+    error(client.request(method, path, json=payload), 409, "REGISTRATION_CLOSED")
+    for command in (repo.insert_course_request, repo.delete_course_request, repo.insert_class_request,
+                    repo.replace_class_request, repo.delete_class_request):
+        command.assert_not_called()

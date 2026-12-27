@@ -1,7 +1,7 @@
 from contextlib import closing, contextmanager
 
 from app.modules.registration import repository
-from app.modules.registration.exceptions import integrity_error, not_found
+from app.modules.registration.exceptions import RegistrationError, integrity_error, not_found
 from app.modules.registration.validations import (
     check_selected,
     require_active_student,
@@ -92,8 +92,22 @@ def parent_offering(cursor, course_request):
 
 def selected_class_context(cursor, student_id, request_id):
     course_request, request = owned_class_context(cursor, student_id, request_id)
+    offering = parent_offering(cursor, course_request)
+    require_window(cursor, offering, "class")
     check_selected(request)
     if course_request["status"] != "Locked" or request["locked_at"] is not None:
         raise integrity_error("Selected class request has invalid state", course_request["id"])
     existing_enrollment(cursor, course_request["id"], request)
-    return course_request, request
+    return course_request, request, offering
+
+
+def require_window(cursor, offering, phase):
+    if not repository.window_open(cursor, offering["term_id"], phase):
+        raise RegistrationError("REGISTRATION_CLOSED", "Registration is closed.", 409)
+
+
+def check_schedule(cursor, student_id, offering, target, exclude_id=0, *, include_drafts=True):
+    if any(target.get(k) is None for k in ("day_of_week", "start_time", "end_time")):
+        raise RegistrationError("SCHEDULE_CONFLICT", "Class schedule is incomplete.", 409)
+    if repository.has_schedule_conflict(cursor, student_id, offering["term_id"], target, exclude_id, include_drafts):
+        raise RegistrationError("SCHEDULE_CONFLICT", "Class overlaps another selection in this term.", 409)
