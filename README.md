@@ -61,11 +61,8 @@ For a fresh local database, run the following in one SQLCMD session from the rep
 :r database/script/04_indexes.sql
 :r database/script/05_data.sql
 :r database/script/06_functions.sql
-:r database/script/06_functions_tri.sql
 :r database/script/07_views.sql
-:r database/script/07_views_tri.sql
 :r database/script/08_procedures_triggers.sql
-:r database/script/08_procedures_triggers_tri.sql
 :r database/script/09_reports_analytics.sql
 ```
 
@@ -73,10 +70,22 @@ For SQL Server 2017+ use compatibility level 110 or higher for the analytics vie
 
 #### Existing local database
 
+If the database already has the term windows and course weights, check the three registration objects before starting FastAPI. Run only the missing CREATE OR ALTER batches in the consolidated scripts below, in order, on that database. Do not rerun the seed or the column migration on an up-to-date schema.
+
+| Object | Script |
+| --- | --- |
+| dbo.fn_StudentTermCredits | database/script/06_functions.sql |
+| dbo.vw_StudentTranscript | database/script/07_views.sql |
+| dbo.sp_LockCourseRequestsByTerm | database/script/08_procedures_triggers.sql |
+
+Missing objects can cause HTTP 500 on course requests (also loaded by Course offerings) or history, or prevent deadline confirmation.
+
+#### Upgrading an older schema
+
 1. Take a full backup and verify that it restores to a separate test database. Stop writers during the upgrade. Keep the old application and backup until verification is complete.
 2. Do not rerun 01–05. Review [the upgrade script](database/migrations/001_term_windows_course_weights.sql) against the old DDL. In a local copy set @current_term_id to a verified existing ID or set @close_all=1 to deliberately leave no current term. Supply one approved weight pair per course_code in #CourseWeights, including inactive and graded courses. No fallback weights are assigned.
 3. Run the whole migration batch once in the target database, outside any other transaction. It checks the mapping, backfills nullable columns, converts them to NOT NULL without defaults, and installs checks and indexes. A missing mapping aborts the upgrade. Existing grades and request states stay unchanged. Compare historical grades with the approved mapping and investigate differences separately.
-4. Apply 06–09 in the order listed above, including the `_tri` files. Check that `SELECT * FROM dbo.vw_IntegrityIssues` returns no rows. Verify the selected term before enabling the new application. Both windows start closed on upgraded databases. Without a current term every term matches the history filter. Configure the intended dates in **Terms** using Vietnam time.
+4. Apply 06–09 in the order listed above. Check that `SELECT * FROM dbo.vw_IntegrityIssues` returns no rows. Verify the selected term before enabling the new application. Both windows start closed on upgraded databases. Without a current term every term matches the history filter. Configure the intended dates in **Terms** using Vietnam time.
 5. On failure after commit, stop writes, restore the verified backup to an isolated database and validate it before switching back to the previous app. Never use the demo seed as recovery.
 
 ### 2. Backend
@@ -113,7 +122,7 @@ Start Uvicorn and open the [academic portal](http://localhost:8000/ui/). FastAPI
 
 Use the demo password documented at the top of the seed script. These addresses belong to the new seed only.
 
-- **Manager** — demo1@example.org. Edit Terms to switch the current period or set course and class windows in UTC+7. Leave both boundaries blank to close a phase. In Course catalog, enter both weights, then use Lecturers to manage participation. Assign changes the existing class through PUT. Old records lists accounts, inactive courses, non-open offerings/classes and non-current terms. Reports provides demand, capacity, enrollment, workload, score distributions and rankings.
+- **Manager** — demo1@example.org. Edit Terms to switch the current period or set course and class windows in UTC+7. Leave both boundaries blank to close a phase. New terms must follow the current term. Course registration includes the entire selected end date in Vietnam. Class registration times use 15-minute intervals. In Course catalog, use Lecturers to manage participation. Assign changes the existing class through PUT. Old records separates non-active accounts, inactive courses, unavailable offerings/classes and past terms from current and future records. Reports provides demand, capacity, enrollment, workload, score distributions and rankings.
 - **Student** — demo45@example.org starts with no requests. Select in Course offerings and review or remove in Course requests. After automatic course confirmation, open Class requests to [select, switch or remove a class](docs/CLASS_REGISTRATION.md). IT3020-02 overlaps IT3011-01. IT3020-03 starts when IT3011-01 ends. demo18@example.org has a class draft in IT3011. demo16@example.org has prior-term grades for testing the history contract. Use lowercase email addresses.
 - **Lecturer** — demo4@example.org. Classes and Old records use the assignment and grade endpoints in the [integration handoff](docs/INTEGRATION_HANDOFF.md).
 
@@ -129,7 +138,7 @@ GET /api/v1/manager/reports/{report} requires a Manager token and term_id. All r
 
 ### Tests
 
-From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, applies scripts 02–09, including the `_tri` files, in a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
+From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, applies scripts 02–09, in a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
 
 ```powershell
 $env:DB_SERVER = '.\SQLEXPRESS'
@@ -184,9 +193,11 @@ Example Student payload for `POST /api/v1/manager/users`
   "full_name": "New User",
   "role": "Student",
   "status": "Active",
-  "profile": {"student_code": "DEMO001"}
+  "profile": {}
 }
 ```
+
+Students default to Active, Undergraduate and the current admission year in Vietnam. Omit student_code to allocate SV followed by the year and a five-digit number. Lecturer and Manager codes are generated independently as `GVXXXX` and `MGRXXXX` when omitted. Numeric suffixes continue from existing codes, including legacy `MGR003`. Explicit codes remain supported. Click the header avatar to see your own profile.
 
 ### Courses
 
@@ -198,7 +209,7 @@ All catalog and facility routes require an active bearer identity. **Existing cl
 | `/manager/courses/{course_id}/lecturers` | GET participants with eligibility. POST `{"lecturer_id":4}` to add one active participant. DELETE by appending `/{lecturer_id}` when unused. |
 | `/manager/classes/{class_id}/lecturer` | PUT `{"lecturer_id":4}` to assign a participant. Repeating the current assignment is safe. |
 
-Both course creation routes require progress_weight and final_weight, each in [0,1] with at most two decimal places and sum 1.00. Weights are permanent once created. Manager responses always return weights_locked=true. Both PATCH routes reject changed weights (409 RESOURCE_IN_USE) and accept unchanged values. Only an unreferenced course can be deleted and recreated with new weights. Existing upgraded databases need only the trg_Courses_ProtectWeights batch from 08_procedures_triggers.sql for this rule. Use `credit` (1–5) for Manager catalog writes. The legacy course API uses `credits`. Manager class creation takes `offering_id`, `class_code`, `lecturer_id`, `room`, `day_of_week` (1–7), `start_time`, `end_time`, `capacity` (1–800) and optional `status` (Open or Closed). Use PATCH for other edits and PUT for reassignment. Once any enrollment exists, the lecturer, weekday and start/end times are locked. Every enrollment counts toward minimum capacity.
+Both course creation routes start Active and default to 50/50 if both weights are omitted. Otherwise provide progress_weight and final_weight, each in [0,1] with at most two decimal places and sum 1.00. Weights are permanent once created. Manager responses always return weights_locked=true. Both PATCH routes reject changed weights (409 RESOURCE_IN_USE) and accept unchanged values. Only an unreferenced course can be deleted and recreated with new weights. Existing upgraded databases need only the trg_Courses_ProtectWeights batch from 08_procedures_triggers.sql for this rule. Use `credit` (1–5) for Manager catalog writes. The legacy course API uses `credits`. Manager class creation takes `offering_id`, `class_code`, `lecturer_id`, `room`, `day_of_week` (1–7), `start_time`, `end_time`, `capacity` (1–800) and optional `status` (Open or Closed). Use [HUST teaching periods](https://ctt.hust.edu.vn/DisplayWeb/DisplayBaiViet?baiviet=33321) within one shift. Overlapping teaching assignments in the same term are rejected with 409 SCHEDULE_CONFLICT. Use PATCH for other edits and PUT for reassignment. Once any enrollment exists, the lecturer, weekday and start/end times are locked. Every enrollment counts toward minimum capacity.
 
 Errors use `{"error":{"code":"CAPACITY_TOO_SMALL","message":"…","details":{}}}`. Missing authentication returns 401, insufficient permissions 403, missing records 404, conflicts 409 and invalid payloads 422. An in-use department cannot be deleted even when the underlying profile FK uses SET NULL.
 
@@ -206,7 +217,7 @@ Errors use `{"error":{"code":"CAPACITY_TOO_SMALL","message":"…","details":{}}}
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/v1/courses` | List courses in ID order. Combine `course_code`, `course_title`, `department_name` (literal substrings). |
+| GET | `/api/v1/courses` | List courses by department by default. Combine `course_code`, `course_title`, `department_name` (literal substrings). |
 | GET | `/api/v1/courses/{course_id}` | Get a course by ID |
 | POST | `/api/v1/courses` | Create a new course |
 | PATCH | `/api/v1/courses/{course_id}` | Partially update a course |
@@ -225,7 +236,7 @@ The courses router also serves the following resources under `/api/v1/courses`.
 
 POST an offering with `{"course_id": 1, "term_id": 2}`. Status defaults to `Open`. PATCH accepts any supplied subset of `course_id`, `term_id` and `status`. List, detail, POST and PATCH return the same fields per offering: `id`, `course_id`, `term_id`, `department_id`, `academic_year`, `semester`, `course_code`, `course_name`, `description`, `credits`, `department_name`, `course_status`, `term`, `is_current`, `status` and `class_count`. The `term` field combines the academic year and semester. The count includes closed classes and is zero for an empty offering.
 
-Use GET /api/v1/courses/{course_id}/lecturers for eligible public contacts. The exact lecturer-name search filter has been removed. The legacy write payloads below retain their lecturer field. For Students, GET /courses/offerings returns Active/Open rows in the current term, prioritizing the signed-in student's department, then course name and ID. Manager lists support q on courses, classes and offerings. Classes sort by department, class code and ID. Term lists take sort=academic_year or sort=semester, term and is_current. See [§6.9](docs/Course_Enrollment_Management_1.2.md#69-contract-màn-hình-đọc-dữ-liệu-và-báo-cáo).
+Use GET /api/v1/courses/{course_id}/lecturers for eligible public contacts. The exact lecturer-name search filter has been removed. The legacy write payloads below retain their lecturer field. For Students, GET /courses/offerings returns Active/Open rows in the current term, prioritizing the signed-in student's department in department mode. Manager lists support q on courses, classes and offerings. Catalog, offerings, Manager classes, users, course lecturers, requests and history accept `sort=department` (default), `name` or `code`. Ordering is ascending before pagination, with ID as the final tie-breaker. Classes use course title or class code. Requests use course title or course code. History sorts within each term, newest terms first. Term lists take sort=academic_year or sort=semester, term and is_current. See [§6.9](docs/Course_Enrollment_Management_1.2.md#69-contract-màn-hình-đọc-dữ-liệu-và-báo-cáo).
 
 To register several courses for one lecturer, POST their full name in `lecturer` and two parallel arrays, `course_id` (string IDs) and `course_name` (matching catalog titles). Each pair creates one row in `dbo.LecturersCourseParticipations`. The command requires one identifiable active lecturer and rolls back the entire batch on a conflict. The response lists the submitted courses in order and returns the first pair's ID. GET, PATCH and DELETE by participation ID each address one pair. A class assignment protects its lecturer-course pair from replacement or deletion.
 

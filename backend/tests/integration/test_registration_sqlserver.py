@@ -1,4 +1,4 @@
-"""Opt in only on a disposable local CEM_Registration_Test database with scripts 02–05 applied.
+"""Opt in only on a disposable local CEM_Registration_Test database with scripts 02–09 applied.
 
 The two workers must see committed rows. Each test uses a fresh term and leaves its data
 for inspection. No database creation, reset or teardown is performed here.
@@ -119,6 +119,54 @@ def test_lookup_replace_remove_and_rollback(term, monkeypatch):
     assert state(request) == ("Selected", False, 0)
     lock_class_request(9, request)
     assert state(request) == ("Locked", True, 1)
+
+
+def test_concurrent_lecturer_assignments_across_offerings(term):
+    parents = [offering(term, course) for course in (1, 3)]
+
+    def create(parent):
+        try:
+            return management.create_managed_class(dict(
+                class_code=uuid4().hex[:10], lecturer_id=4, offering_id=parent, day_of_week=1,
+                start_time="06:45", end_time="08:15", capacity=30, room="Lab",
+            ))
+        except CommandError as exc:
+            return exc.code
+
+    results = race(lambda: create(parents[0]), lambda: create(parents[1]))
+    assert results.count("SCHEDULE_CONFLICT") == 1
+    with transaction_cursor() as cursor:
+        assert cursor.execute("SELECT COUNT(*) FROM dbo.CourseClasses WHERE offering_id IN (?, ?)",
+                              *parents).fetchval() == 1
+
+
+def test_concurrent_student_codes(term):
+    from app.modules.identity.manage_user.schemas import UserCreate
+    from app.modules.identity.manage_user.service import create_user
+
+    def create():
+        account = create_user(UserCreate(email=f"{uuid4().hex}@example.org", password=uuid4().hex,
+                                         full_name="Concurrent Student", profile={"admission_year": 2024}))
+        return account["profile"]["student_code"]
+
+    first, second = sorted(race(create, create))
+    assert first.startswith("SV2024") and second.startswith("SV2024")
+    assert len(first) == len(second) == 11 and int(second[-5:]) == int(first[-5:]) + 1
+
+
+@pytest.mark.parametrize("role,prefix", [("Lecturer", "GV"), ("Manager", "MGR")])
+def test_concurrent_staff_codes(term, role, prefix):
+    from app.modules.identity.manage_user.schemas import UserCreate
+    from app.modules.identity.manage_user.service import create_user
+
+    def create():
+        account = create_user(UserCreate(email=f"{uuid4().hex}@example.org", password=uuid4().hex,
+                                         full_name="Concurrent Staff", role=role))
+        return account["profile"][role.lower() + "_code"]
+
+    first, second = sorted(race(create, create))
+    assert all(code.startswith(prefix) and len(code) == len(prefix) + 4 for code in (first, second))
+    assert int(second[-4:]) == int(first[-4:]) + 1
 
 
 def test_last_seat(term):

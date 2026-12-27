@@ -36,12 +36,15 @@ def test_create_role_profile(role, profile, account_writer):
     account, profile_insert = account_writer
     assert service.create_user(data) == USER
     cursor, values, hashed = account.call_args.args
+    if role == "Student":
+        from app.modules.identity.validations import admission_year_now
+        profile = {**profile, "admission_year": admission_year_now(), "status": "Undergraduate"}
     profile_insert.assert_called_once_with(cursor, USER["id"], role, profile)
     assert "password" not in values
     assert hashed != data.password
 
 
-@pytest.mark.parametrize("profile", [{}, {"manager_code": "X"}, {"student_code": None}, {"student_code": "  "}])
+@pytest.mark.parametrize("profile", [{"lecturer_code": "X"}, {"manager_code": "X"}, {"student_code": None}, {"student_code": "  "}])
 def test_invalid_student_profile(profile):
     with pytest.raises(ValidationError):
         UserCreate(email="test@example.com", password="Password123", full_name="Test", profile=profile)

@@ -79,12 +79,36 @@ def delete_row(table: str, record_id: int) -> bool:
         return cursor.fetchone() is not None
 
 
+# A future term is not historical just because is_current is false.
+PAST_TERM = """EXISTS (
+    SELECT 1 FROM dbo.Terms current_term WHERE current_term.is_current = 1
+      AND (current_term.academic_year > t.academic_year OR
+           (current_term.academic_year = t.academic_year AND current_term.semester > t.semester))
+)"""
+
+
 _ORDERS = {
     "id": "id", "academic_year": "academic_year DESC, semester DESC, id",
     "semester": "semester DESC, academic_year DESC, id",
-    "department_name": "department_name, class_code, id", "full_name": "full_name, id",
+    "full_name": "full_name, id",
+    "catalog_department": "department_name, course_code, id",
+    "catalog_name": "title, id", "catalog_code": "course_code, id",
+    "offerings_department": "department_name, course_code, id",
+    "offerings_name": "course_name, id", "offerings_code": "course_code, id",
+    "class_department": "department_name, class_code, id",
+    "class_name": "title, class_code, id", "class_code": "class_code, id",
+    "lecturer_department": "CASE WHEN department_name IS NULL THEN 1 ELSE 0 END, department_name, full_name, id",
+    "lecturer_name": "full_name, id", "lecturer_code": "lecturer_code, id",
+    "history_department": "academic_year DESC, semester DESC, department_name, course_code, id",
+    "history_name": "academic_year DESC, semester DESC, title, id",
+    "history_code": "academic_year DESC, semester DESC, course_code, id",
     "schedule": "day_of_week, start_time, class_id", "score": "row_number", "demand": "demand_rank, id",
 }
+
+
+def list_order(resource, sort):
+    """Resolve a validated list sort key to static SQL for both paged and array responses."""
+    return _ORDERS[f"{resource}_{sort}"]
 
 
 def fetch_page(select_sql, limit, offset, *params, sort="id"):

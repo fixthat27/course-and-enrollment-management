@@ -6,7 +6,7 @@ Cập nhật ngày 27/12/2026. Contract đã được Tân xác nhận. Phạm v
 
 - Tân quản lý DDL và seed 02–05, các file nền 06–09, migration, registry `backend/app/api.py`, fixture courses, frontend và tài liệu chung. Giữ router tĩnh `/courses/offerings` trước `/courses/{course_id}`. Module reports đã đăng ký. Tân chỉ import router của thành viên khi module có mặt.
 - Thịnh sở hữu identity và `10_security_roles.sql`. Trí sở hữu registration/course, schedule, history. Khánh sở hữu registration/class và enrollment. Trong registration/confirmation, Trí phụ trách hàm khóa course theo term, Khánh phụ trách hàm khóa class và ghi enrollment. Để tránh sửa chồng, Trí tích hợp thay đổi chung của RegistrationFilterQuery và list_requests, Khánh cung cấp điều kiện theo lớp và test.
-- Mỗi bạn nộp SQL riêng theo loại, ví dụ `06_functions_tri.sql`, `07_views_khanh.sql`, `08_procedures_triggers_thinh.sql` nếu có object tương ứng. Không định nghĩa lại object của bạn khác. Tích hợp theo thứ tự bảng → constraint → index → seed → function → view → procedure/trigger → report → RBAC. Các file theo tên thành viên là quy ước bàn giao, chưa có trong nhánh nền.
+- Mỗi bạn nộp SQL riêng theo loại, ví dụ `07_views_khanh.sql`, `08_procedures_triggers_thinh.sql` nếu có object tương ứng. Không định nghĩa lại object của bạn khác. Tích hợp theo thứ tự bảng → constraint → index → seed → function → view → procedure/trigger → report → RBAC. Các file theo tên thành viên là quy ước bàn giao, chưa có trong nhánh nền.
 - Chạy script 05 trước trigger tính điểm. Seed có sẵn điểm chữ hợp lệ. Trên DB cũ dùng migration riêng, không nạp lại seed. Dùng `OUTPUT INSERTED.id INTO @changed` và đọc lại hàng sau trigger cho thao tác có trigger cùng loại. Tân đã áp dụng cho UPDATE dùng chung. Khánh phải xử lý INSERT enrollment trước khi kích hoạt trigger tính điểm, đặc biệt là insert_enrollment trong registration/confirmation/repository.py.
 
 ## 2. Quy ước HTTP
@@ -30,7 +30,7 @@ Thịnh bàn giao RBAC theo least privilege, không có secret trong script. SMT
 
 ## 4. Trí · Đã có backend
 
-SQL nằm trong `06_functions_tri.sql`, `07_views_tri.sql` và `08_procedures_triggers_tri.sql`, chạy ngay sau file nền cùng số. API đăng ký cần các file này. Test: `tests/unit/test_registration.py`, `tests/unit/test_student_records.py`, `tests/integration/test_course_requests_sqlserver.py` và `tests/integration/test_student_records_sqlserver.py`.
+SQL của Trí đã gộp vào `06_functions.sql`, `07_views.sql` và `08_procedures_triggers.sql`. Mỗi số chỉ chạy một lần. Test: `tests/unit/test_registration.py`, `tests/unit/test_student_records.py`, `tests/integration/test_course_requests_sqlserver.py` và `tests/integration/test_student_records_sqlserver.py`.
 
 - `GET /student/course-requests` nhận term_id?, q? (mã hoặc tên học phần), term?, limit, offset. Giữ tất cả field Q07 cũ, có term_id và credits trong từng dòng, term_credits ở cấp trang. Khi truyền term_id, tổng Selected + Locked của toàn kỳ trước q và phân trang, kể cả khi trang rỗng. Nếu không có term_id, trả null. FE tạm tra credits theo course_code trong catalog đăng nhập khi backend chưa trả tổng. Nếu không thể xác minh đầy đủ thì hiện dấu gạch.
 - `POST /student/course-requests` nhận {offering_id}, trả CourseRequest. `DELETE /student/course-requests/{id}` chỉ cho Selected. FastAPI tự chốt toàn bộ lựa chọn hợp lệ theo Student và kỳ khi đến course_reg_end.

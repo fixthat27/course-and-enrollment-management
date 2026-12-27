@@ -12,7 +12,7 @@ def history_page(student_id, filters):
         filters: Validated filters. Text matches literally, term_id and grades match exactly.
 
     Returns:
-        Page envelope ordered by descending year and semester, then enrollment ID.
+        Page envelope ordered by descending year and semester, then the requested sort and enrollment ID.
     """
     conditions, params = ["student_id = ?", "is_current = 0"], [student_id]
     for column, value in (
@@ -30,6 +30,9 @@ def history_page(student_id, filters):
     return fetch_page("""
         SELECT enrollment_id AS id, enrollment_id, class_request_id, term_id, academic_year, semester,
                course_code, title, credit, class_code, status, progress_score, final_score, letter_grade,
-               registered_at
-        FROM dbo.vw_StudentTranscript WHERE """ + " AND ".join(conditions),
-        filters.limit, filters.offset, *params, sort="academic_year")
+               registered_at, d.name AS department_name
+        FROM dbo.vw_StudentTranscript h
+        JOIN (SELECT c.course_code AS code, dept.name FROM dbo.Courses c
+              JOIN dbo.Departments dept ON dept.id = c.department_id) d ON d.code = h.course_code
+        WHERE """ + " AND ".join(conditions),
+        filters.limit, filters.offset, *params, sort="history_" + filters.sort)

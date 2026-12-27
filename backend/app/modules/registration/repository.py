@@ -272,14 +272,16 @@ def list_requests(cursor, student_id, filters, *, classes=False):
         classes: Page class request IDs when true, course request IDs otherwise.
 
     Returns:
-        Items ordered by request ID with total, limit and offset.
+        Items in the requested order with total, limit and offset.
     """
     source = """
         FROM dbo.StudentCourseRequests cr
         JOIN dbo.CourseOfferings o ON o.id = cr.offering_id
         JOIN dbo.Courses c ON c.id = o.course_id
         JOIN dbo.Terms t ON t.id = o.term_id
+        JOIN dbo.Departments d ON d.id = c.department_id
     """
+    order = {"department": "d.name, c.course_code", "name": "c.title", "code": "c.course_code"}[filters.sort]
     page_id = "cr.id"
     class_request_id = "children.first_id"
     if classes:
@@ -309,7 +311,7 @@ def list_requests(cursor, student_id, filters, *, classes=False):
                    cr.locked_at AS course_locked_at,
                    o.term_id, o.course_id
             {source}
-            ORDER BY {page_id} OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
+            ORDER BY {order}, {page_id} OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
         )
         SELECT p.course_request_id, p.student_id, p.offering_id, p.course_request_status,
                p.course_selected_at, p.course_locked_at, p.term_id, c.course_code, c.title, c.credits,
@@ -324,6 +326,7 @@ def list_requests(cursor, student_id, filters, *, classes=False):
                ) THEN 1 ELSE 0 END AS conflicting_enrollment
         FROM page p
         JOIN dbo.Courses c ON c.id = p.course_id
+        JOIN dbo.Departments d ON d.id = c.department_id
         CROSS APPLY (
             SELECT MIN(child.id) AS first_id, COUNT(*) AS class_request_count
             FROM dbo.StudentClassRequests child
@@ -333,7 +336,7 @@ def list_requests(cursor, student_id, filters, *, classes=False):
         LEFT JOIN dbo.CourseClasses cl ON cl.id = xr.class_id
         LEFT JOIN dbo.StudentEnrollments e
             ON e.course_request_id = p.course_request_id AND e.class_request_id = xr.id
-        ORDER BY p.page_id
+        ORDER BY {order}, p.page_id
     """, *params, filters.offset, filters.limit)
     return {"items": fetch_all_dicts(cursor), "total": total, "limit": filters.limit, "offset": filters.offset}
 

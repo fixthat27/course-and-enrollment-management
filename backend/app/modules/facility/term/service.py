@@ -20,6 +20,14 @@ def _save(term_id, changes):
         values = {key: value.astimezone(timezone.utc).replace(tzinfo=None) if isinstance(value, datetime) else value
                   for key, value in changes.items()}
         effective = {**previous, **values}
+        if term_id is None:
+            current = repository.current_period(cursor)
+            if current and (values["academic_year"], values["semester"]) <= tuple(current):
+                raise CommandError("Choose a semester after the current term")
+        for name in ("class_reg_start", "class_reg_end"):
+            value = values.get(name)
+            if value and (value.minute % 15 or value.second or value.microsecond):
+                raise CommandError("Class registration times must fall on a quarter hour")
         for phase in ("course", "class"):
             start = effective[f"{phase}_reg_start"]
             end = effective[f"{phase}_reg_end"]
@@ -41,5 +49,5 @@ def delete_term(term_id):
         return repository.delete_term(term_id)
 
 
-def list_page(limit, offset, sort="academic_year", is_current=None, term=None):
-    return repository.list_page(limit, offset, sort, is_current, term)
+def list_page(limit, offset, sort="academic_year", is_current=None, term=None, archive=None):
+    return repository.list_page(limit, offset, sort, is_current, term, archive)

@@ -72,8 +72,16 @@ def test_history_filters_and_retains_closed_catalog(term):
         assert get(23, "/history", course_title=literal)["total"] == 0
     # Student 16 also has records from semester 3 and the seed's first term.
     items = get(16, "/history")["items"]
-    keys = [(-r["academic_year"], -r["semester"], r["enrollment_id"]) for r in items]
-    assert keys == sorted(keys) and len({r["term_id"] for r in items}) == 3
+    with transaction_cursor() as cursor:
+        expected = cursor.execute("""
+            SELECT h.enrollment_id FROM dbo.vw_StudentTranscript h
+            JOIN dbo.Courses c ON c.course_code = h.course_code
+            JOIN dbo.Departments d ON d.id = c.department_id
+            WHERE h.student_id = 16 AND h.is_current = 0
+            ORDER BY h.academic_year DESC, h.semester DESC, d.name, h.course_code, h.enrollment_id
+        """).fetchall()
+    assert [item["enrollment_id"] for item in items] == [row[0] for row in expected]
+    assert len({r["term_id"] for r in items}) == 3
     assert get(16, "/history", limit=2, offset=4)["items"] == items[4:6]
 
 

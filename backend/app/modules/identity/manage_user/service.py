@@ -3,7 +3,7 @@ import pyodbc
 from .schemas import Profile
 from app.modules.identity.exceptions import IdentityError, UserNotFoundError, integrity_error
 from app.modules.identity.manage_user import repository
-from app.modules.identity.validations import PROFILE_FIELDS, validate_dates, validate_profile_fields
+from app.modules.identity.validations import PROFILE_FIELDS, admission_year_now, validate_dates, validate_profile_fields
 from app.shared.database.transaction import transaction_cursor
 from app.shared.utils import hash_password
 
@@ -35,10 +35,26 @@ def create_user(data):
         raise IdentityError("DUPLICATE_EMAIL", "Email already exists", 409)
     values = data.model_dump(exclude={"password"})
     values["profile"] = data.profile.model_dump(exclude_unset=True)
+    profile = values["profile"]
+    if data.role == "Student":
+        profile["admission_year"] = profile.get("admission_year") or admission_year_now()
+        profile.setdefault("status", "Undergraduate")
     validate_dates(values)
     try:
         password_hash = hash_password(data.password)
         with transaction_cursor() as cursor:
+            if data.role == "Student" and "student_code" not in profile:
+                year = profile["admission_year"]
+                number = repository.next_student_number(cursor, year)
+                if number > 99999:
+                    raise IdentityError("DUPLICATE_CODE", "No student codes left for this admission year", 409)
+                profile["student_code"] = f"SV{year}{number:05d}"
+            elif data.role in ("Lecturer", "Manager"):
+                key = data.role.lower() + "_code"
+                if key not in profile:
+                    profile[key] = repository.next_staff_code(cursor, data.role)
+                    if profile[key] is None:
+                        raise IdentityError("DUPLICATE_CODE", f"No {data.role} codes left", 409)
             user_id = repository.insert_account(cursor, values, password_hash)
             repository.insert_profile(cursor, user_id, values["role"], values["profile"])
             return repository.read_account(cursor, user_id)

@@ -2,7 +2,7 @@
 
 from ..utils import literal_pattern, search_rows
 from app.shared.database.rows import fetch_one_dict
-from app.shared.repository import delete_row, fetch_all, fetch_one, fetch_page, update_row
+from app.shared.repository import PAST_TERM, delete_row, fetch_all, fetch_one, fetch_page, list_order, update_row
 
 
 _OFFERING_SELECT = """
@@ -24,7 +24,7 @@ def get_offerings(
     course_title: str | None = None,
     department_name: str | None = None,
     term: str | None = None,
-    *, open_only=False, student_id=None,
+    *, open_only=False, student_id=None, sort="department",
 ) -> list[dict]:
     """Find offerings matching every supplied case-insensitive LIKE fragment.
 
@@ -37,7 +37,7 @@ def get_offerings(
         term: Part of the displayed year and semester code, such as 20261.
 
     Returns:
-        Current registration offerings by priority and title, or all Manager rows by ID.
+        Matching offerings in the requested order.
     """
     source = "dbo.vw_CurrentCourseOfferings" if open_only else f"({_OFFERING_SELECT})"
     conditions, params = [], []
@@ -47,13 +47,11 @@ def get_offerings(
             conditions.append(f"LOWER({column}) LIKE LOWER(?)")
             params.append(literal_pattern(value))
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
-    order = "id"
-    if open_only:
-        order = "course_name, id"
-        if student_id is not None:
-            order = """CASE WHEN department_id = (SELECT department_id FROM dbo.Students WHERE id = ?) THEN 0
-                            WHEN department_id IS NULL THEN 2 ELSE 1 END, course_name, id"""
-            params.append(student_id)
+    order = list_order("offerings", sort)
+    if open_only and student_id is not None and sort == "department":
+        order = """CASE WHEN department_id = (SELECT department_id FROM dbo.Students WHERE id = ?) THEN 0
+                        WHEN department_id IS NULL THEN 2 ELSE 1 END, """ + order
+        params.append(student_id)
     return fetch_all(f"SELECT * FROM {source} AS v{where} ORDER BY {order}", *params)
 
 
@@ -204,21 +202,24 @@ def patch_offering(cursor, offering_id, changes):
     return _read_written_offering(cursor, offering_id)
 
 
-def list_page(limit, offset, q, archive, is_current):
+def list_page(limit, offset, q, archive, is_current, sort="department"):
     """Read the Manager list with optional literal and archive filters.
 
     Args:
         limit: Page size.
         offset: Rows skipped.
         q: Literal search text, including displayed term code.
-        archive: Restrict to records that are not Open.
+        archive: Past or unavailable records, their complement, or all when omitted.
         is_current: Optional term scope.
     Returns:
-        Stable page ordered by id with a total.
+        Stable page in the requested order with a total.
     """
-    conditions = ["o.status <> 'Open'"] if archive else []
+    conditions = []
+    if archive is not None:
+        archived = f"(o.status <> 'Open' OR c.status <> 'Active' OR {PAST_TERM})"
+        conditions.append(archived if archive else "NOT " + archived)
     if is_current is not None:
         conditions.append("t.is_current = 1" if is_current else "t.is_current = 0")
     columns = ["c.course_code", "c.title", "d.name", "CONCAT(t.academic_year, t.semester)"]
     query, params = search_rows(_OFFERING_SELECT, columns, q, conditions)
-    return fetch_page(query, limit, offset, *params, sort="id")
+    return fetch_page(query, limit, offset, *params, sort="offerings_" + sort)

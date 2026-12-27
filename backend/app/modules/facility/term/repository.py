@@ -1,7 +1,7 @@
 """Term reads, UTC windows and transactional current-term selection."""
 
 from app.shared.database.rows import fetch_one_dict
-from app.shared.repository import delete_row, fetch_one, fetch_page, update_row
+from app.shared.repository import PAST_TERM, delete_row, fetch_one, fetch_page, update_row
 
 
 _FIELDS = ("academic_year", "semester", "course_reg_start", "course_reg_end", "class_reg_start", "class_reg_end")
@@ -25,6 +25,13 @@ def get_term_by_id(term_id):
         Term or None.
     """
     return fetch_one(_SELECT + " WHERE id = ?", term_id)
+
+
+def current_period(cursor):
+    """Keep the current semester stable until the new term is saved."""
+    return cursor.execute("""
+        SELECT academic_year, semester FROM dbo.Terms WITH (UPDLOCK, HOLDLOCK) WHERE is_current = 1
+    """).fetchone()
 
 
 def locked_term(cursor, term_id):
@@ -74,7 +81,7 @@ def delete_term(term_id):
     return delete_row("Terms", term_id)
 
 
-def list_page(limit, offset, sort, is_current, term):
+def list_page(limit, offset, sort, is_current, term, archive=None):
     """Search by displayed numeric term code.
 
     Args:
@@ -87,6 +94,8 @@ def list_page(limit, offset, sort, is_current, term):
         Stable page and total.
     """
     predicates, params = [], []
+    if archive is not None:
+        predicates.append(PAST_TERM if archive else "NOT " + PAST_TERM)
     if is_current is not None:
         predicates.append("is_current = ?")
         params.append(is_current)
@@ -94,4 +103,4 @@ def list_page(limit, offset, sort, is_current, term):
         predicates.append("CHARINDEX(?, CONCAT(academic_year, semester)) > 0")
         params.append(term)
     where = " WHERE " + " AND ".join(predicates) if predicates else ""
-    return fetch_page(_SELECT + where, limit, offset, *params, sort=sort)
+    return fetch_page(_SELECT + " AS t" + where, limit, offset, *params, sort=sort)

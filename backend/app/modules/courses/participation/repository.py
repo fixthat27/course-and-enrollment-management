@@ -133,27 +133,28 @@ def delete_participation(cursor, participation_id):
     cursor.execute("DELETE FROM dbo.LecturersCourseParticipations WHERE id = ?", participation_id)
 
 
-def course_lecturers(course_id, limit, offset):
+def course_lecturers(course_id, limit, offset, sort="department"):
     """List participations with account eligibility, including inactive lecturers.
 
     Args:
         course_id: Catalog ID.
         limit: Maximum records.
-        offset: Participations to skip in ID order.
+        offset: Participations to skip in the requested order.
 
     Returns:
         Page of lecturers for the course.
     """
     return fetch_page("""
         SELECT p.id, p.id AS participation_id, p.lecturer_id, l.lecturer_code, u.full_name,
-               u.status AS account_status,
+               d.name AS department_name, u.status AS account_status,
                CAST(CASE WHEN UPPER(u.status) = 'ACTIVE' AND UPPER(u.role) = 'LECTURER'
                          THEN 1 ELSE 0 END AS bit) AS eligible
         FROM dbo.LecturersCourseParticipations p
         JOIN dbo.Lecturers l ON l.id = p.lecturer_id
         JOIN dbo.Users u ON u.id = l.id
+        LEFT JOIN dbo.Departments d ON d.id = l.department_id
         WHERE p.course_id = ?
-    """, limit, offset, course_id)
+    """, limit, offset, course_id, sort="lecturer_" + sort)
 
 
 def lock_pair(cursor, course_id, lecturer_id):

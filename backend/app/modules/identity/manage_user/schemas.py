@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
+from app.shared.types import ListSort
 from app.modules.identity.schemas import InputModel
 from app.modules.identity.validations import validate_patch, validate_profile
 
@@ -34,7 +35,7 @@ class UserCreate(InputModel):
     gender: Literal["Male", "Female", "Other"] | None = None
     role: Role = "Student"
     status: AccountStatus = "Active"
-    profile: Profile
+    profile: Profile = Field(default_factory=Profile)
 
     validate_profile = model_validator(mode="after")(validate_profile)
 
@@ -70,6 +71,8 @@ class UserResponse(BaseModel):
 class UserFilterQuery(InputModel):
     """Manager account search filters and pagination bounds."""
 
+    sort: ListSort = "department"
+    archive: bool | None = None
     role: Role | None = None
     status: AccountStatus | None = None
     q: str | None = Field(None, min_length=1, max_length=150, pattern=r"\S")

@@ -6,6 +6,7 @@ from .schemas import (
     ManagedClassCreate, ManagedClassPatch, ManagedClassResponse,
 )
 from ..participation.schemas import LecturerSelection
+from app.shared.types import ListSort
 from app.shared.http import MANAGER, Page, Paging, RecordId, catalog_router, require_found
 
 
@@ -40,9 +41,9 @@ def delete_course_class(class_id: RecordId):
 
 
 @manager_router.get("", response_model=Page[ManagedClassResponse])
-def list_managed_classes(page: Paging, q: str | None = None, archive: bool = False,
-                         is_current: bool | None = None):
-    return service.list_page(*page, q, archive, is_current)
+def list_managed_classes(page: Paging, q: str | None = None, archive: bool | None = None,
+                         is_current: bool | None = None, sort: ListSort = "department"):
+    return service.list_page(*page, q, archive, is_current, sort)
 
 
 @manager_router.get("/{class_id}", response_model=ManagedClassResponse)

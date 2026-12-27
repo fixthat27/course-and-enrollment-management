@@ -88,7 +88,7 @@ def get_all_users(filters=None):
         filters: Optional role, status, department, text and page bounds.
 
     Returns:
-        Items in ascending user ID order, total matching count, limit and offset.
+        Items in the requested order, total matching count, limit and offset.
     """
     from app.modules.identity.manage_user.schemas import UserFilterQuery
     filters = filters or UserFilterQuery()
@@ -98,6 +98,8 @@ def get_all_users(filters=None):
         if value is not None:
             where.append(f"u.{field} = ?")
             params.append(value)
+    if filters.archive is not None:
+        where.append("UPPER(u.status) <> 'ACTIVE'" if filters.archive else "UPPER(u.status) = 'ACTIVE'")
     if filters.q:
         # CHARINDEX treats %, _ and [ as literal search text.
         where.append("(CHARINDEX(?, u.full_name) > 0 OR CHARINDEX(?, u.email) > 0 "
@@ -109,7 +111,13 @@ def get_all_users(filters=None):
     source = """ FROM dbo.Users u
         LEFT JOIN dbo.Students s ON s.id = u.id AND u.role = 'Student'
         LEFT JOIN dbo.Lecturers l ON l.id = u.id AND u.role = 'Lecturer'
-        LEFT JOIN dbo.Managers m ON m.id = u.id AND u.role = 'Manager' """
+        LEFT JOIN dbo.Managers m ON m.id = u.id AND u.role = 'Manager'
+        LEFT JOIN dbo.Departments d ON d.id = COALESCE(s.department_id, l.department_id) """
+    order = {
+        "department": "CASE WHEN d.name IS NULL THEN 1 ELSE 0 END, d.name, u.full_name, u.id",
+        "name": "u.full_name, u.id",
+        "code": "profile_code, u.id",
+    }[filters.sort]
     if where:
         source += " WHERE " + " AND ".join(where)
     with closing(get_connection()) as connection, closing(connection.cursor()) as cursor:
@@ -117,10 +125,33 @@ def get_all_users(filters=None):
         total = cursor.fetchone()[0]
         cursor.execute(f"SELECT {USER_COLUMNS}, COALESCE(s.student_code, l.lecturer_code, m.manager_code) AS profile_code,"
                        " COALESCE(s.department_id, l.department_id) AS department_id" + source
-                       + " ORDER BY u.id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                       + f" ORDER BY {order} OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
                        *params, filters.offset, filters.limit)
         items = fetch_all_dicts(cursor)
     return {"items": items, "total": total, "limit": filters.limit, "offset": filters.offset}
+
+
+def next_student_number(cursor, year):
+    """Serialize allocation through the unique student_code index, including an empty year."""
+    return cursor.execute("""
+        SELECT COALESCE(MAX(TRY_CONVERT(int, RIGHT(student_code, 5))), 0) + 1
+        FROM dbo.Students WITH (UPDLOCK, HOLDLOCK)
+        WHERE student_code LIKE ?
+    """, f"SV{year}" + "[0-9]" * 5).fetchval()
+
+
+def next_staff_code(cursor, role):
+    """Lock the role's code range, counting legacy numeric suffixes such as MGR003."""
+    table = PROFILE_TABLES[role]
+    column, prefix = {"Lecturer": ("lecturer_code", "GV"), "Manager": ("manager_code", "MGR")}[role]
+    start = len(prefix) + 1
+    number = cursor.execute(f"""
+        SELECT COALESCE(MAX(TRY_CONVERT(int, SUBSTRING({column}, ?, 4))), 0) + 1
+        FROM dbo.{table} WITH (UPDLOCK, HOLDLOCK)
+        WHERE {column} LIKE ? AND LEN({column}) BETWEEN ? AND ?
+          AND SUBSTRING({column}, ?, 4) NOT LIKE '%[^0-9]%'
+    """, start, prefix + "%", start, start + 3, start).fetchval()
+    return f"{prefix}{number:04d}" if number <= 9999 else None
 
 
 def insert_account(cursor, data, password_hash):

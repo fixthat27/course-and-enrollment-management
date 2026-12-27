@@ -17,8 +17,8 @@ def get_term(term_id: RecordId):
 @router.get("/terms", response_model=Page[TermResponse])
 @manager_router.get("", response_model=Page[TermResponse])
 def list_terms(page: Paging, sort: Literal["academic_year", "semester"] = "academic_year",
-               is_current: bool | None = None, term: str | None = None):
-    return service.list_page(*page, sort, is_current, term)
+               is_current: bool | None = None, term: str | None = None, archive: bool | None = None):
+    return service.list_page(*page, sort, is_current, term, archive)
 
 
 @manager_router.get("/{term_id}", response_model=TermResponse)

@@ -44,11 +44,33 @@ def _class_values(cursor, data: dict) -> dict:
     return values
 
 
-def _check_assignment(cursor, offering_id, lecturer_id):
-    if offering_repository.lock_offering(cursor, offering_id) is None:
+# HUST decision 80/QĐ-ĐHBK-ĐT. Each lesson lasts 45 minutes.
+_SHIFTS = (
+    ("06:45", "07:30", "08:25", "09:20", "10:15", "11:00"),
+    ("12:30", "13:15", "14:10", "15:05", "16:00", "16:45"),
+    ("17:45", "18:30"),
+)
+
+
+def _check_periods(start, end):
+    if not (start.second or end.second or start.microsecond or end.microsecond):
+        first = start.isoformat(timespec="minutes")
+        hour, minute = divmod(end.hour * 60 + end.minute - 45, 60)
+        last = f"{hour:02d}:{minute:02d}"
+        if any(first in shift and last in shift and first <= last for shift in _SHIFTS):
+            return
+    raise CommandError("Choose HUST teaching periods within the same shift")
+
+
+def _check_assignment(cursor, offering_id, lecturer_id, day, start, end, exclude_id=0):
+    offering = offering_repository.lock_offering(cursor, offering_id)
+    if offering is None:
         raise CommandError("Offering not found", "RESOURCE_NOT_FOUND", 404)
     require_active_lecturer(lecturer_by_id(cursor, lecturer_id))
     require_assignment(repository.assignment_exists(cursor, offering_id, lecturer_id))
+    conflict = repository.teaching_conflict(cursor, lecturer_id, offering.term_id, day, start, end, exclude_id)
+    if conflict:
+        raise CommandError(f"Lecturer already teaches {conflict} at this time", "SCHEDULE_CONFLICT", 409)
 
 
 def get_managed_class(class_id):
@@ -69,8 +91,10 @@ def _create_class(values, *, legacy=False):
     with integrity_errors("Class code already exists"), transaction_cursor() as cursor:
         if legacy:
             values = _class_values(cursor, values)
-        validate_schedule(time.fromisoformat(values["start_time"]), time.fromisoformat(values["end_time"]))
-        _check_assignment(cursor, values["offering_id"], values["lecturer_id"])
+        start, end = time.fromisoformat(values["start_time"]), time.fromisoformat(values["end_time"])
+        validate_schedule(start, end)
+        _check_periods(start, end)
+        _check_assignment(cursor, values["offering_id"], values["lecturer_id"], values["day_of_week"], start, end)
         class_id = repository.insert_class(cursor, values)
         return repository.read_class(cursor, class_id)
 
@@ -113,8 +137,12 @@ def _update_class(class_id, changes, *, legacy=False):
             validate_class_enrollments(current, values, lecturer_id, occupied)
             if occupied and schedule_changed:
                 raise CommandError("Cannot reschedule a class with enrollments", "RESOURCE_IN_USE", 409)
-        if offering_id != current.offering_id or lecturer_id != current.lecturer_id:
-            _check_assignment(cursor, offering_id, lecturer_id)
+        # Preserve legacy times on unrelated edits and lecturer reassignment.
+        if schedule_changed:
+            _check_periods(start, end)
+        if schedule_changed or offering_id != current.offering_id or lecturer_id != current.lecturer_id:
+            _check_assignment(cursor, offering_id, lecturer_id, values.get("day_of_week", current.day_of_week),
+                              start, end, class_id)
         if values != {"lecturer_id": current.lecturer_id}:
             repository.patch_class(cursor, class_id, values)
         return repository.read_class(cursor, class_id)
@@ -126,5 +154,5 @@ def delete_course_class(class_id: int) -> bool:
         return repository.delete_course_class(class_id)
 
 
-def list_page(limit, offset, q=None, archive=False, is_current=None):
-    return repository.list_page(limit, offset, q, archive, is_current)
+def list_page(limit, offset, q=None, archive=None, is_current=None, sort="department"):
+    return repository.list_page(limit, offset, q, archive, is_current, sort)

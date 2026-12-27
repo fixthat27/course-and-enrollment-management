@@ -11,11 +11,11 @@ def get_offerings(
     course_title: str | None = None,
     department_name: str | None = None,
     term: str | None = None,
-    *, open_only=False, student_id=None,
+    *, open_only=False, student_id=None, sort="department",
 ) -> list[dict]:
     """List offering details across terms, optionally filtered by catalog fields and term code."""
     return repository.get_offerings(course_code, course_title, department_name, term, open_only=open_only,
-                                    student_id=student_id)
+                                    student_id=student_id, sort=sort)
 
 
 def list_offerings_by_term(term_id: int, course_id: int | None = None) -> list[dict]:
@@ -56,5 +56,5 @@ def delete_course_offering(course_offering_id: int) -> bool:
         return repository.delete_course_offering(course_offering_id)
 
 
-def list_page(limit, offset, q=None, archive=False, is_current=None):
-    return repository.list_page(limit, offset, q, archive, is_current)
+def list_page(limit, offset, q=None, archive=None, is_current=None, sort="department"):
+    return repository.list_page(limit, offset, q, archive, is_current, sort)

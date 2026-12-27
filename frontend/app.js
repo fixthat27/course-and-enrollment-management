@@ -1,5 +1,5 @@
 import { api, choices, session } from "./api.js";
-import { accountForm } from "./accounts.js";
+import { accountForm, profileButton } from "./accounts.js";
 import { managementTools, managementForm, managedResources } from "./management.js";
 import { button, element, notice, submitOnce, termLabel } from "./ui.js";
 import { listView, screens, archiveView } from "./views.js";
@@ -33,6 +33,7 @@ function signedOut(message = "") {
   role = null;
   workspace.hidden = true;
   content.replaceChildren();
+  document.querySelector(".profile-dialog")?.close();
   account.replaceChildren();
   currentTerm.replaceChildren();
   sidebar.replaceChildren();
@@ -132,7 +133,7 @@ async function establishSession() {
   avatar.setAttribute("aria-hidden", "true");
   const identity = element("span", "identity");
   identity.append(element("strong", "", user.full_name), element("small", "", user.role));
-  account.replaceChildren(avatar, identity, button("Sign out", () => signedOut()));
+  account.replaceChildren(profileButton(user, avatar, identity), button("Sign out", () => signedOut()));
   menu.replaceChildren();
   for (const key of menus[role]) {
     const item = element("button", "", screens[key].title);

@@ -91,7 +91,7 @@ def test_catalog_endpoint_combines_filters_without_changing_response_shape(manag
     assert response.status_code == 200
     assert response.json() == []
     query.assert_called_once_with("IT30", "Database", "Computer Science",
-                                  active_only=False, q=None, department_id=None)
+                                  active_only=False, q=None, department_id=None, sort="department")
 
 
 def test_catalog_no_longer_exposes_exact_lecturer_filter():
@@ -124,7 +124,7 @@ def test_offering_collection_reaches_the_offering_router(manager):
 
     assert response.status_code == 200
     assert response.json() == []
-    query.assert_called_once_with("it", "liệu", "trường", "26", open_only=False, student_id=None)
+    query.assert_called_once_with("it", "liệu", "trường", "26", open_only=False, student_id=None, sort="department")
 
 
 @pytest.mark.parametrize("method, payload", [
@@ -247,7 +247,7 @@ def test_catalog_sql_diagnostic_is_not_exposed(manager):
     assert "sensitive diagnostic" not in response.text
 
 
-@pytest.mark.parametrize("weights", [{}, {"progress_weight": 0.4}, {"progress_weight": None, "final_weight": 1},
+@pytest.mark.parametrize("weights", [{"progress_weight": 0.5}, {"status": "Inactive"}, {"progress_weight": 0.4}, {"progress_weight": None, "final_weight": 1},
                                      {"progress_weight": -0.1, "final_weight": 1.1},
                                      {"progress_weight": 0.555, "final_weight": 0.445},
                                      {"progress_weight": 0.1, "final_weight": 0.8}])
@@ -263,3 +263,11 @@ def test_invalid_sort_and_reports_query(manager):
     assert manager.get("/api/v1/terms", params={"sort": "semester, id"}).status_code == 422
     assert manager.get("/api/v1/manager/reports/grade-statistics").status_code == 422
     assert manager.get("/api/v1/manager/reports/enrollments?term_id=1&status=Bad").status_code == 422
+
+
+@pytest.mark.parametrize("path", [
+    "/courses", "/courses/offerings", "/manager/courses", "/manager/offerings", "/manager/classes",
+    "/manager/users", "/courses/1/lecturers", "/manager/courses/1/lecturers",
+])
+def test_reject_unknown_sort(manager, path):
+    assert manager.get("/api/v1" + path, params={"sort": "name, id"}).status_code == 422

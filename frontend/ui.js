@@ -13,13 +13,15 @@ export function button(text, action, primary = false) {
   return node;
 }
 
+export const listSort = ["sort", "Sort by", { options: ["department", "name", "code"] }];
+
 export function field(name, label, { type = "text", options, value, ...attributes } = {}) {
   const wrap = element("div");
   const caption = element("label", "", label);
   const input = element(options ? "select" : "input", options ? "form-select" : "form-control");
   if (options) {
     for (const option of options) {
-      const label = option === "academic_year" ? "Academic year" : option === "semester" ? "Semester" : option;
+      const label = name === "sort" ? option[0].toUpperCase() + option.slice(1).replace("_", " ") : option;
       input.add(new Option(label || "—", option));
     }
   } else input.type = type;
