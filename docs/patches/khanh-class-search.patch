@@ -1,0 +1,23 @@
+--- a/backend/app/modules/registration/repository.py
++++ b/backend/app/modules/registration/repository.py
+@@ -288,2 +288,3 @@
+         source += " JOIN dbo.StudentClassRequests x ON x.course_request_id = cr.id"
++        source += " JOIN dbo.CourseClasses target ON target.id = x.class_id"
+         page_id = "x.id"
+@@ -297,4 +298,7 @@
+     if filters.q:
+-        source += " AND (LOWER(c.course_code) LIKE LOWER(?) OR LOWER(c.title) LIKE LOWER(?))"
+-        params += [literal_pattern(filters.q)] * 2
++        fields = ["c.course_code", "c.title"]
++        if classes:
++            fields.append("target.class_code")
++        source += " AND (" + " OR ".join(f"LOWER({field}) LIKE LOWER(?)" for field in fields) + ")"
++        params += [literal_pattern(filters.q)] * len(fields)
+     if filters.term:
+--- a/backend/app/modules/registration/schemas.py
++++ b/backend/app/modules/registration/schemas.py
+@@ -31,3 +31,3 @@
+     term_id: QueryId | None = None
+-    q: SearchText | None = Field(default=None, description="Part of the course code or title")
++    q: SearchText | None = Field(default=None, description="Part of the course code or title, or class code for class requests")
+     term: SearchText | None = Field(default=None, description="Part of the term code, e.g. 20261")
