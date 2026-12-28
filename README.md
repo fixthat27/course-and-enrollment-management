@@ -13,9 +13,9 @@ Instructor Nguyễn Hồng Phương
 
 [Presentation](presentation/final/Course-Enrollment.pptx) · [PDF backup](presentation/final/Course-Enrollment.pdf)
 
-[ERD overview](presentation/final/overview.svg) · [Full ERD](presentation/final/erd.svg) · [Relational schema](presentation/final/schema.md) · [Demo checklist](presentation/final/demo.md) · [SRS 1.2](docs/Course_Enrollment_Management_1.2.md) · [Integration handoff](docs/INTEGRATION_HANDOFF.md)
+[Chen ERD](design/ERD.png) · [Relational diagram](design/Relational%20database.png) · [Relational schema](presentation/final/schema.md) · [Demo checklist](presentation/final/demo.md) · [SRS 1.2](docs/Course_Enrollment_Management_1.2.md) · [Integration handoff](docs/INTEGRATION_HANDOFF.md)
 
-The [offline demo checklist](presentation/final/demo.md) and its test results refer to the archived build at `9e70511`. Follow the setup instructions below for the current branch.
+The [25 portal screenshots](presentation/final/screenshots/), slides and [test results](presentation/final/demo.md#evidence-and-exceptions) use [application revision e9a55fc](https://github.com/fixthat27/course-and-enrollment-management/tree/e9a55fc4271550a65b48236a8ce475fe2a7edf4d) with a freshly populated SQL Server 2022 database. The registration windows depend on the seed time.
 
 ## Overview
 
@@ -103,7 +103,7 @@ The [backend skill](docs/skills/course-enrollment-audit/SKILL.md) describes laye
 
 ### 1. Database
 
-For a fresh local database, run the following in one SQLCMD session from the repository root. Enable quoted identifiers with the `-I` flag for filtered indexes. The first script selects the database for the remaining scripts.
+For a new isolated demo only, first verify that `CourseEnrollmentManagement` does not exist. Script 01 can select an existing database. Never run the seed against a populated database. For a fresh local database, run the following in one SQLCMD session from the repository root. Enable quoted identifiers with the `-I` flag for filtered indexes. The first script selects the database for the remaining scripts.
 
 ```sql
 :r database/script/01_database.sql
@@ -185,6 +185,16 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+On macOS install Microsoft ODBC Driver 18 and unixODBC. Use a reachable SQL Server or an existing SQL Server container. For the prepared local container set `DB_SERVER=127.0.0.1,15431`, `DB_WINDOWS_AUTH=false` and supply `DB_USER` and `DB_PASSWORD` privately in the root .env. From the repository root run the following commands.
+
+```bash
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
 The API is available at `http://localhost:8000`. Swagger UI at `/docs`.
 
 ### Open the portal and demo FR-13
@@ -218,6 +228,11 @@ $env:DB_WINDOWS_AUTH = 'true'
 $env:COURSE_SQL_TESTS = '1'
 .\.venv\Scripts\python -m pytest tests/integration/test_courses_sqlserver.py tests/integration/test_lecturer_directory_sqlserver.py -q
 ```
+
+For the complete SQL test matrix run `python -m pytest tests/integration -q` from backend twice, in separate shells with the test connection configured. Enable only one flag at a time.
+
+- `COURSE_SQL_TESTS=1` uses the empty local `CEM_Courses_Test`. The tested Docker server name was `127.0.0.1\MSSQLSERVER,15431`.
+- `REGISTRATION_SQL_TESTS=1` uses a disposable local `CEM_Registration_Test`. Select that database explicitly, skip script 01 and run scripts 02–10 including the seed and member scripts once on a new empty database. These tests commit data across sessions. Keep them separate from the live demo.
 
 ## API endpoints
 
@@ -346,4 +361,4 @@ Class requests use `course_offering_id`, a lecturer name, an English weekday and
 
 ## License
 
-MIT
+[GNU GPL version 3](LICENSE)
