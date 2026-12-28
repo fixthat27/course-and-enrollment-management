@@ -1,12 +1,13 @@
-import { api, choices, session } from "./api.js";
-import { accountForm, profileButton } from "./accounts.js";
-import { managementTools, managementForm, managedResources } from "./management.js";
-import { button, element, notice, submitOnce, termLabel } from "./ui.js";
-import { listView, screens, archiveView } from "./views.js";
-import { registrationView } from "./registration.js";
-import { lecturerView, historyView } from "./learning.js";
-import { reportsView } from "./reports.js";
-import { registeredCourses } from "./sidebar.js";
+import { api, choices, session } from "./shared/api.js";
+import { accountForm, profileButton } from "./shared/accounts.js";
+import { managementTools, managementForm, managedResources } from "./manager/management.js";
+import { button, element, notice, submitOnce, termLabel } from "./shared/ui.js";
+import { listView, screens, archiveView } from "./shared/views.js";
+import { registrationView } from "./student/registration.js";
+import { historyView } from "./student/learning.js";
+import { lecturerView } from "./lecturer/teaching.js";
+import { reportsView } from "./manager/reports.js";
+import { registeredCourses } from "./student/sidebar.js";
 
 const menus = {
   student: ["catalog", "lecturers", "offerings", "courses", "classes", "schedule", "history"],

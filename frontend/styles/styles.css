@@ -1,4 +1,4 @@
-/* Academic portal · HUST crimson */
+/* Academic portal */
 :root {
   --brand: #aa1d2b;
   --brand-dark: #861520;
@@ -179,9 +179,36 @@ aside p span { color: var(--quiet); }
 .record summary { cursor: pointer; }
 .summary-note { display: block; margin: 4px 0 0 1rem; color: var(--quiet); font-size: .875rem; font-weight: 400; }
 .record[open] > summary { padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
-.grade-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 16px; }
-.grade-form input { width: 8rem; }
-.grade-form > :last-child { flex-basis: 100%; }
+
+/* Assigned classes and grade entry */
+.teaching-filters { grid-template-columns: minmax(0,1fr) 12rem auto; }
+.teaching-layout { display: grid; grid-template-columns: minmax(15rem, 26%) minmax(0,1fr); align-items: start; gap: 20px; }
+.assignment-list { position: sticky; top: 16px; padding: 0; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.assignment-list .course-item { padding-block: 14px; }
+.assignment-list .course-item + .course-item { border-top: 1px solid var(--line); }
+.assignment-list .course-item:focus-visible { outline-offset: -4px; }
+.assignment-list .notice, .assignment-list .btn { margin: 12px; }
+.grade-panel { container-type: inline-size; overflow-wrap: anywhere; }
+.grade-panel:empty, .grade-feedback:empty { display: none; }
+.grade-panel h2 { margin-bottom: 4px; font-size: 1.125rem; }
+.grade-panel .notice { margin: 0; }
+.grade-form { border-top: 1px solid var(--line); padding: 16px 0; display: grid; align-items: center;
+  grid-template-columns: minmax(0,1fr) 6rem 6rem 3rem 11rem; gap: 12px; }
+.grade-form:last-child { padding-bottom: 0; }
+.grade-form[data-dirty] { border-top-color: var(--pending); }
+.grade-student small { display: block; color: var(--quiet); font-size: .8125rem; }
+.grade-form label, .grade-letter span { display: block; margin-bottom: 4px; color: var(--quiet); font-size: .8125rem; }
+.grade-form input { font-variant-numeric: tabular-nums; }
+.grade-form input:read-only { background: var(--page); border-color: transparent; }
+.grade-letter { text-align: center; }
+.grade-letter strong { display: block; line-height: 44px; }
+.grade-actions { display: flex; gap: 6px; align-self: end; }
+.grade-actions .btn { flex: auto; min-height: 44px; padding-inline: 8px; font-size: .875rem; }
+.grade-feedback { grid-column: 1 / -1; }
+@container (max-width: 41rem) {
+  .grade-form { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 3rem; }
+  .grade-student, .grade-actions { grid-column: 1 / -1; }
+}
 
 /* Weekly timetable. Classes sit at their real time and length. */
 .week { --hour: 64px; display: grid; grid-template-columns: 64px; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); }
@@ -216,8 +243,6 @@ aside p span { color: var(--quiet); }
 .profile-dialog dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 16px 24px; padding: 24px; margin: 0; font-size: .9375rem; }
 .profile-dialog dt { color: var(--quiet); font-weight: 400; }
 .profile-dialog dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
-.date-pair { display: grid; grid-template-columns: minmax(0,1fr) 7rem; gap: 8px; }
-.date-pair input { min-width: 0; }
 #session:empty, #term:empty { display: none; }
 .masthead:has(#session:empty) .brand { grid-column: 1 / -1; justify-self: center; }
 @media (max-width: 960px) {
@@ -249,7 +274,8 @@ aside p span { color: var(--quiet); }
   .filters { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
   .filters > .btn { justify-self: stretch; }
   .filters > .btn:nth-child(odd), .filters > :only-child { grid-column: 1 / -1; }
-  .grade-form input { max-width: 100%; width: 6rem; }
+  .teaching-layout { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .assignment-list { position: static; max-height: 32dvh; padding: 0; margin-bottom: 0; }
   .credits { width: 100%; text-align: left; }
 
   .week { display: grid; grid-template-columns: 1fr; grid-auto-flow: row; gap: 16px; }

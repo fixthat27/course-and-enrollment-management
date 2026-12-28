@@ -1,7 +1,7 @@
-import { api, choices } from "./api.js";
-import { badge, button, count, courseLabel, displayTime, element, field, listSort, meeting, notice, searchText, submitOnce, table, termLabel, weekdays } from "./ui.js";
+import { api, choices } from "../shared/api.js";
+import { badge, button, count, courseLabel, displayTime, element, field, listSort, meeting, notice, searchText, submitOnce, table, termLabel, weekdays } from "../shared/ui.js";
 import { coursePicker } from "./sidebar.js";
-import { screens } from "./views.js";
+import { screens } from "../shared/views.js";
 
 const courses = "/student/course-requests";
 const classes = "/student/class-requests";

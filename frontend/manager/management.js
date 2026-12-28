@@ -1,39 +1,33 @@
-import { api, choices } from "./api.js";
-import { importForm, templates } from "./bulk-import.js";
-import { accountBadge, button, element, field, listSort, notice, submitOnce, table, localTime, utcTime, weekdays, meeting } from "./ui.js";
-
-// HUST decision 80/QĐ-ĐHBK-ĐT. Only consecutive periods in one shift.
-const shifts = [
-  ["06:45", "07:30", "08:25", "09:20", "10:15", "11:00"],
-  ["12:30", "13:15", "14:10", "15:05", "16:00", "16:45"],
-  ["17:45", "18:30"],
-];
-const clock = minutes => String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
-const quarters = Array.from({ length: 96 }, (_, i) => clock(i * 15));
-const periods = shifts.flatMap((times, shift) => times.map(start => {
-  const [h, m] = start.split(":").map(Number);
-  return { shift, start, end: clock(h * 60 + m + 45) };
-}));
+import { api, choices } from "../shared/api.js";
+import { importForm } from "./imports/bulk-import.js";
+import { templates } from "./imports/import-schema.js";
+import { periods, periodTimes } from "./class-periods.js";
+import { accountBadge, button, element, field, listSort, notice, submitOnce, table, localTime, utcTime, weekdays, meeting } from "../shared/ui.js";
 
 function teachingPeriods(start, end, row) {
-  function fill(input, edge, value, first) {
+  function fill(input, options, edge, value) {
     input.replaceChildren(new Option("Choose a period", ""));
-    periods.forEach((period, i) => {
-      if (!first || (period.shift === first.shift && period.start >= first.start)) {
-        input.add(new Option("Period " + (i + 1) + " · " + period[edge], period[edge]));
-      }
-    });
-    if (value && ![...input.options].some(o => o.value === value)) input.add(new Option(value + " · Existing", value));
+    for (const period of options) {
+      input.add(new Option("Period " + period.number + " · " + period[edge], period[edge]));
+    }
+    // Keep an off-grid meeting intact on unrelated edits. It cannot be mixed with a new period.
+    if (value && !options.some(period => period[edge] === value)) {
+      input.add(new Option(value + " · Existing", value));
+    }
     input.value = value || "";
     input.disabled = row.enrolled_count > 0;
   }
-  fill(start, "start", row.start_time?.slice(0, 5));
-  fill(end, "end", row.end_time?.slice(0, 5), periods.find(p => p.start === start.value));
-  end.disabled ||= !start.value;
+  function fillEnd(value) {
+    const first = periods.find(period => period.start === start.value);
+    fill(end, periods.filter(last => periodTimes(first, last)), "end", value);
+    end.disabled ||= !first && !value;
+  }
+  const originalStart = row.start_time?.slice(0, 5);
+  const originalEnd = row.end_time?.slice(0, 5);
+  fill(start, periods, "start", originalStart);
+  fillEnd(originalEnd);
   start.addEventListener("change", () => {
-    const first = periods.find(p => p.start === start.value);
-    fill(end, "end", null, first);
-    end.disabled = !first;
+    fillEnd(start.value === originalStart ? originalEnd : "");
   });
 }
 
@@ -124,7 +118,7 @@ async function participation(root, course, signal, back, sort = "department") {
 export async function managementForm(root, key, id, action, signal, back) {
   const [resource, label] = managedResources[key];
   if (templates[key] && action === "Import " + resource) {
-    return importForm(root, key, resource, signal, back, periods);
+    return importForm(root, key, resource, signal, back);
   }
   const path = "/manager/" + resource + (id ? "/" + id : "");
   const assigning = action === "Assign lecturer";
@@ -185,39 +179,16 @@ export async function managementForm(root, key, id, action, signal, back) {
         restrict();
       }
       add("is_current", "Current term", { options: ["No", "Yes"], value: row.is_current ? "Yes" : "No" });
-      form.prepend(notice("Vietnam time (UTC+7). Leave both dates blank to close a window. " +
-        (id ? "Changing the current term replaces the previous one." : "Course registration includes the entire end date.")));
+      form.prepend(notice("Vietnam time (UTC+7). Registration closes at the exact end time. " +
+        "Leave both fields blank to close a window." + (id ? " Changing the current term replaces the previous one." : "")));
       for (const phase of ["course", "class"]) {
         section(phase === "course" ? "Course registration" : "Class registration");
         for (const edge of ["start", "end"]) {
           const name = phase + "_reg_" + edge;
-          const caption = edge === "start" ? "Start date" : "End date";
-          const timeLabel = "Class registration " + edge + " time";
-          const local = localTime(row[name]);
-          if (phase === "course" && id) {
-            const input = add(name, caption + " and time", { type: "datetime-local", value: local.slice(0, 16), required: false });
-            boundaries.set(name, () => utcTime(input.value));
-            continue;
-          }
-          const date = add(name, caption, { type: "date", value: local.slice(0, 10), required: false });
-          if (phase === "course") {
-            boundaries.set(name, () => {
-              if (!date.value) return null;
-              const midnight = utcTime(date.value + "T00:00");
-              return edge === "start" ? midnight : new Date(Date.parse(midnight) + 86400000).toISOString();
-            });
-          } else {
-            const time = element("select", "form-select");
-            time.setAttribute("aria-label", timeLabel);
-            for (const value of quarters) time.add(new Option(value, value));
-            const original = local.slice(11, 16);
-            if (original && !quarters.includes(original)) time.add(new Option(original + " · Existing", original));
-            time.value = original || "00:00";
-            const pair = element("div", "date-pair");
-            date.after(pair);
-            pair.append(date, time);
-            boundaries.set(name, () => date.value ? utcTime(date.value + "T" + time.value) : null);
-          }
+          const input = add(name, edge === "start" ? "Start date and time" : "End date and time", {
+            type: "datetime-local", step: 60, value: localTime(row[name]).slice(0, 16), required: false,
+          });
+          boundaries.set(name, () => utcTime(input.value));
         }
       }
     } else if (key === "catalog") {
@@ -306,7 +277,7 @@ export async function managementForm(root, key, id, action, signal, back) {
         add("room", "Room", { maxLength: 50 });
         add("capacity", "Capacity", { type: "number", min: Math.max(1, row.enrolled_count ?? 0), max: 800 });
         status(["Open", "Closed"]);
-        section("Weekly meeting · HUST periods");
+        section("Weekly meeting (UTC+7)");
         select("day_of_week", "Day", weekdays.map((day, i) => [i + 1, day])).disabled = row.enrolled_count > 0;
         teachingPeriods(add("start_time", "First period", { options: [] }),
           add("end_time", "Last period", { options: [] }), row);
@@ -335,9 +306,17 @@ export async function managementForm(root, key, id, action, signal, back) {
           const start = fields[phase + "_reg_start"];
           const end = fields[phase + "_reg_end"];
           if (!!start !== !!end || (start && Date.parse(start) >= Date.parse(end))) {
-            feedback.replaceChildren(notice("Check both " + phase + " window dates. End must follow start.", true));
+            feedback.replaceChildren(notice("Check both " + phase + " window dates and times. End must follow start.", true));
             return;
           }
+        }
+      }
+      if (fields.start_time && (!id || ["day_of_week", "start_time", "end_time"].some(k => fields[k] !== initial[k]))) {
+        const first = periods.find(p => p.start === fields.start_time);
+        const last = periods.find(p => p.end === fields.end_time);
+        if (!periodTimes(first, last)) {
+          feedback.replaceChildren(notice("Choose first and last periods within one shift.", true));
+          return;
         }
       }
       if (key === "catalog" && !id && (fields.progress_weight || fields.final_weight) &&

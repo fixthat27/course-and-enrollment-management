@@ -1,6 +1,6 @@
-import { choices } from "./api.js";
-import { element, field, notice, termLabel } from "./ui.js";
-import { listView } from "./views.js";
+import { choices } from "../shared/api.js";
+import { element, field, notice, termLabel } from "../shared/ui.js";
+import { listView } from "../shared/views.js";
 
 const reports = {
   "course-demand": ["Course demand", "course_code", "title", "total_course_requests", "locked_requests",

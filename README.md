@@ -18,11 +18,11 @@ Open Course catalog, Course offerings or Course classes and choose **Import file
 
 1. Create courses with the existing department name. Leave both weights blank for 50/50 or provide both as decimals totaling 1.00.
 2. Open offerings by course code, academic year and semester. The term must already exist.
-3. Create classes against open offerings using eligible lecturer codes. Use weekdays 1–7 starting Monday and inclusive HUST periods within one shift. For offerings and classes, blank status defaults to Open.
+3. Create classes against open offerings using eligible lecturer codes. Use weekdays 1–7 starting Monday and enter `first_period` and `last_period` in order within one shift (1–6, 7–12 or 13–14). Use the same number for a single period. The form and importer map periods to local times (UTC+7) before sending the request. Files with clock-time columns must be converted to the period template. For offerings and classes, blank status defaults to Open.
 
 Review the preview before confirming. The browser reads the file locally and sends one Manager POST per ready row. Server checks still apply. Successful rows stay saved if another row fails. Leaving the screen stops further submissions. Check the list before retrying and submit only missing rows.
 
-Run the import tests from the repository root with `node --test backend/tests/frontend/bulk-import.test.mjs` (Node 22.7+).
+Run the frontend unit tests from the repository root with `node --test backend/tests/frontend/*.test.mjs` (Node 22.7+). The standalone HTML tests in `backend/tests/frontend/` use simulated API responses. Load them over HTTP with the repository-relative module paths preserved and check for PASS.
 
 ## Tech stack
 
@@ -55,7 +55,16 @@ database/
 ├── script/
 ├── migrations/
 └── tests/
-frontend/                 # Role-based portal and local Bootstrap CSS
+frontend/
+├── index.html            # Portal entry point
+├── app.js                # Session, navigation and screen wiring
+├── shared/               # API client, reusable views, accounts and grade schema
+├── student/              # Registration, sidebar and history
+├── lecturer/             # Class selection, roster and grade entry
+├── manager/              # Management forms, class periods and reports
+│   └── imports/          # Upload UI, import schema and spreadsheet parsing
+├── styles/               # Portal CSS
+└── vendor/               # Local Bootstrap CSS
 ```
 
 The [backend skill](docs/skills/course-enrollment-audit/SKILL.md) describes layer responsibilities and documentation standards. The [refactor map](docs/BACKEND_REFACTOR_MAP.md) lists the old and new locations of backend symbols.
@@ -154,9 +163,9 @@ Start Uvicorn and open the [academic portal](http://localhost:8000/ui/). FastAPI
 
 Use the demo password documented at the top of the seed script. These addresses belong to the new seed only.
 
-- **Manager** — demo1@example.org. Edit Terms to switch the current period or set course and class windows in UTC+7. Leave both boundaries blank to close a phase. New terms must follow the current term. Course registration includes the entire selected end date in Vietnam. Class registration times use 15-minute intervals. In Course catalog, use Lecturers to manage participation. Assign changes the existing class through PUT. Old records separates non-active accounts, inactive courses, unavailable offerings/classes and past terms from current and future records. Reports provides demand, capacity, enrollment, workload, score distributions and rankings.
+- **Manager** — demo1@example.org. Edit Terms to switch the current period or set course and class windows in UTC+7. Leave both boundaries blank to close a phase. New terms must follow the current term. Both windows accept dates and times to the minute. Registration closes at the exact end time, including when it falls on the same day. In Course catalog, use Lecturers to manage participation. Assign changes the existing class through PUT. Old records separates non-active accounts, inactive courses, unavailable offerings/classes and past terms from current and future records. Reports provides demand, capacity, enrollment, workload, score distributions and rankings.
 - **Student** — demo45@example.org starts with no requests. Select in Course offerings and review or remove in Course requests. After automatic course confirmation, open Class requests to [select, switch or remove a class](docs/CLASS_REGISTRATION.md). IT3020-02 overlaps IT3011-01. IT3020-03 starts when IT3011-01 ends. demo18@example.org has a class draft in IT3011. demo16@example.org has prior-term grades for testing the history contract. Use lowercase email addresses.
-- **Lecturer** — demo4@example.org. Classes and Old records use the assignment and grade endpoints in the [integration handoff](docs/INTEGRATION_HANDOFF.md).
+- **Lecturer** — demo4@example.org. In Classes or Old records, select an assigned class on the left to see its roster. Save each student's scores before choosing Complete. Completed grades are read-only. See the assignment and grade endpoints in the [integration handoff](docs/INTEGRATION_HANDOFF.md).
 
 ### Current API coverage
 
@@ -242,7 +251,7 @@ All catalog and facility routes require an active bearer identity. **Existing cl
 | `/manager/courses/{course_id}/lecturers` | GET participants with eligibility. POST `{"lecturer_id":4}` to add one active participant. DELETE by appending `/{lecturer_id}` when unused. |
 | `/manager/classes/{class_id}/lecturer` | PUT `{"lecturer_id":4}` to assign a participant. Repeating the current assignment is safe. |
 
-Both course creation routes start Active and default to 50/50 if both weights are omitted. Otherwise provide progress_weight and final_weight, each in [0,1] with at most two decimal places and sum 1.00. Weights are permanent once created. Manager responses always return weights_locked=true. Both PATCH routes reject changed weights (409 RESOURCE_IN_USE) and accept unchanged values. Only an unreferenced course can be deleted and recreated with new weights. Existing upgraded databases need only the trg_Courses_ProtectWeights batch from 08_procedures_triggers.sql for this rule. Use `credit` (1–5) for Manager catalog writes. The legacy course API uses `credits`. Manager class creation takes `offering_id`, `class_code`, `lecturer_id`, `room`, `day_of_week` (1–7), `start_time`, `end_time`, `capacity` (1–800) and optional `status` (Open or Closed). Use [HUST teaching periods](https://ctt.hust.edu.vn/DisplayWeb/DisplayBaiViet?baiviet=33321) within one shift. Overlapping teaching assignments in the same term are rejected with 409 SCHEDULE_CONFLICT. Use PATCH for other edits and PUT for reassignment. Once any enrollment exists, the lecturer, weekday and start/end times are locked. Every enrollment counts toward minimum capacity.
+Both course creation routes start Active and default to 50/50 if both weights are omitted. Otherwise provide progress_weight and final_weight, each in [0,1] with at most two decimal places and sum 1.00. Weights are permanent once created. Manager responses always return weights_locked=true. Both PATCH routes reject changed weights (409 RESOURCE_IN_USE) and accept unchanged values. Only an unreferenced course can be deleted and recreated with new weights. Existing upgraded databases need only the trg_Courses_ProtectWeights batch from 08_procedures_triggers.sql for this rule. Use `credit` (1–5) for Manager catalog writes. The legacy course API uses `credits`. Manager class creation takes `offering_id`, `class_code`, `lecturer_id`, `room`, `day_of_week` (1–7), `start_time`, `end_time`, `capacity` (1–800) and optional `status` (Open or Closed). The portal uses the [teaching periods](https://ctt.hust.edu.vn/DisplayWeb/DisplayBaiViet?baiviet=33321) for new or changed schedules. Editing other fields preserves existing times. The API accepts start and end times in whole minutes (UTC+7). The end must be later on the same day. Overlapping teaching assignments in the same term are rejected with 409 SCHEDULE_CONFLICT. Use PATCH for other edits and PUT for reassignment. Once any enrollment exists, the lecturer, weekday and start/end times are locked. Every enrollment counts toward minimum capacity.
 
 Errors use `{"error":{"code":"CAPACITY_TOO_SMALL","message":"…","details":{}}}`. Missing authentication returns 401, insufficient permissions 403, missing records 404, conflicts 409 and invalid payloads 422. An in-use department cannot be deleted even when the underlying profile FK uses SET NULL.
 

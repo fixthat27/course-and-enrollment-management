@@ -1,5 +1,5 @@
-import { api, choices } from "./api.js";
-import { button, count, element, weekdays } from "./ui.js";
+import { api, choices } from "../shared/api.js";
+import { button, count, element, weekdays } from "../shared/ui.js";
 
 function group(title, rows) {
   const box = element("section");
