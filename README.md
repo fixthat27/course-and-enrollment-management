@@ -13,7 +13,7 @@ Instructor Nguyễn Hồng Phương
 
 [Presentation](presentation/final/Course-Enrollment.pptx) · [PDF backup](presentation/final/Course-Enrollment.pdf)
 
-[ERD overview](presentation/final/overview.svg) · [Full ERD](presentation/final/erd.svg) · [Relational schema](presentation/final/schema.md) · [Demo checklist](presentation/final/demo.md) · [SRS 1.2](docs/Course_Enrollment_Management_1.2.md) · [Integration handoff](docs/INTEGRATION_HANDOFF.md)
+[Relational schema](presentation/final/schema.md) · [Demo checklist](presentation/final/demo.md) · [SRS 1.2](docs/Course_Enrollment_Management_1.2.md) · [Integration handoff](docs/INTEGRATION_HANDOFF.md)
 
 The [offline demo checklist](presentation/final/demo.md) and its test results refer to the archived build at `9e70511`. Follow the setup instructions below for the current branch.
 

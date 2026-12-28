@@ -8,7 +8,7 @@ Instructor Nguyễn Hồng Phương · Team leader Nguyễn Duy Tân
 
 ## Before entering the room
 
-- [ ] Open [PowerPoint](Course-Enrollment.pptx) and [PDF](Course-Enrollment.pdf) locally. Keep [the full ERD](erd.svg) available for zooming. If PowerPoint changes fonts or image placement, present the PDF.
+- [ ] Open [PowerPoint](Course-Enrollment.pptx) and [PDF](Course-Enrollment.pdf) locally. If PowerPoint changes fonts or image placement, present the PDF.
 - [ ] On the prepared Mac, double-click **Start Demo.command** in `~/CEM-Demo`. It starts Docker Desktop if necessary, starts the existing `cem29-server` container, waits for SQL Server and opens [the portal](http://127.0.0.1:8129/ui/) after [health](http://127.0.0.1:8129/health) confirms database connectivity. Run it again to reopen the portal. It never pulls images or runs initialization scripts.
 - [ ] Keep Docker Desktop, Python 3.13, ODBC Driver 18 and the existing SQL Server 2022 container (port 15431) installed. The local Python environment and application source are under `~/CEM-Demo`. The backend allows loopback traffic only. Use the portal and local PDF offline. SMTP and Swagger assets are outside this demo.
 - [ ] If startup fails, read the Terminal message and `~/CEM-Demo/server.log`. Keep the private folder and its environment files off the projector and out of submissions. Another machine requires the [README setup](../../README.md) in advance.
@@ -43,7 +43,7 @@ Main includes PRs 23–31, including grading, account changes, import, the Engli
 ## Submission
 
 - [x] Match the cover and roster to Team 5 in DBLab20261_TeamList. See the [README](../../README.md) for all four IDs and responsibilities.
-- [ ] Create a clean staging directory. From the root of the final presentation branch, run the commands below using an empty destination. The archive includes the pinned application, documentation and presentation files. Use the ERD under presentation/final for the current schema.
+- [ ] Create a clean staging directory. From the root of the final presentation branch, run the commands below using an empty destination. The archive includes the pinned application, documentation and presentation files.
 
 ```bash
 mkdir "5_Nguyễn Duy Tân"

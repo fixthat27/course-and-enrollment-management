@@ -2,8 +2,6 @@
 
 SQL Server 2022, main `9e705113d37cb0e9d548b5016a831f780389dbde`. The deployed catalog after scripts 01–10 contains 13 base tables and 19 foreign keys. All objects below use dbo. The fresh schema already includes the windows and weights from migration 001. Its temporary mapping table is not part of the application.
 
-[Overview](overview.svg) · [Full diagram](erd.svg) · [Editable Mermaid](erd.mmd)
-
 Every table has a single id primary key. Each profile uses the corresponding Users.id as its primary key. The database allows zero or one row in each profile table per user. The account service must create exactly one profile matching the role. A nullable department permits an unaffiliated student or lecturer. A course requires a department.
 
 The two composite request keys prevent duplicate pairs. They do not enforce one class choice per course request or one enrollment per class request. The application checks those limits under locks and verifies that the student, parent requests and offering agree. A confirmed seat uses StudentClassRequests.locked_at. All enrollment states count toward capacity.
