@@ -44,22 +44,9 @@ def _class_values(cursor, data: dict) -> dict:
     return values
 
 
-# HUST decision 80/QĐ-ĐHBK-ĐT. Each lesson lasts 45 minutes.
-_SHIFTS = (
-    ("06:45", "07:30", "08:25", "09:20", "10:15", "11:00"),
-    ("12:30", "13:15", "14:10", "15:05", "16:00", "16:45"),
-    ("17:45", "18:30"),
-)
-
-
-def _check_periods(start, end):
-    if not (start.second or end.second or start.microsecond or end.microsecond):
-        first = start.isoformat(timespec="minutes")
-        hour, minute = divmod(end.hour * 60 + end.minute - 45, 60)
-        last = f"{hour:02d}:{minute:02d}"
-        if any(first in shift and last in shift and first <= last for shift in _SHIFTS):
-            return
-    raise CommandError("Choose HUST teaching periods within the same shift")
+def _check_minutes(start, end):
+    if start.second or end.second or start.microsecond or end.microsecond:
+        raise CommandError("Class times must use whole minutes")
 
 
 def _check_assignment(cursor, offering_id, lecturer_id, day, start, end, exclude_id=0):
@@ -93,7 +80,7 @@ def _create_class(values, *, legacy=False):
             values = _class_values(cursor, values)
         start, end = time.fromisoformat(values["start_time"]), time.fromisoformat(values["end_time"])
         validate_schedule(start, end)
-        _check_periods(start, end)
+        _check_minutes(start, end)
         _check_assignment(cursor, values["offering_id"], values["lecturer_id"], values["day_of_week"], start, end)
         class_id = repository.insert_class(cursor, values)
         return repository.read_class(cursor, class_id)
@@ -139,7 +126,7 @@ def _update_class(class_id, changes, *, legacy=False):
                 raise CommandError("Cannot reschedule a class with enrollments", "RESOURCE_IN_USE", 409)
         # Preserve legacy times on unrelated edits and lecturer reassignment.
         if schedule_changed:
-            _check_periods(start, end)
+            _check_minutes(start, end)
         if schedule_changed or offering_id != current.offering_id or lecturer_id != current.lecturer_id:
             _check_assignment(cursor, offering_id, lecturer_id, values.get("day_of_week", current.day_of_week),
                               start, end, class_id)

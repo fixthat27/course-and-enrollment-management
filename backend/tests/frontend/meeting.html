@@ -1,0 +1,70 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Class times and registration windows regression test</title>
+<main></main>
+<pre id="result">Running</pre>
+<script type="module">
+import { managementForm } from "../../../frontend/manager/management.js";
+
+const root = document.querySelector("main");
+const result = document.querySelector("#result");
+const signal = new AbortController().signal;
+const offering = { id: 2, course_code: "IT", title: "Lab", academic_year: 2026, semester: 1 };
+const existing = { id: 10, offering_id: 2, class_code: "IT-1", room: "D1", status: "Open", capacity: 80,
+  enrolled_count: 0, day_of_week: 2, start_time: "11:47:00", end_time: "13:03:00" };
+const writes = [];
+window.fetch = async (url, options) => {
+  if (options.method !== "GET") writes.push(JSON.parse(options.body));
+  const body = url.pathname.endsWith("/classes/10") ? existing : { items: [offering], total: 1 };
+  return { status: 200, ok: true, json: async () => body };
+};
+function check(condition, message) {
+  if (!condition) throw Error(message);
+}
+function select(input, value) {
+  input.value = value;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+const edit = () => managementForm(root, "sections", 10, "Edit class", signal, () => {});
+const submit = () => root.querySelector("form").requestSubmit();
+try {
+  await edit();
+  let fields = root.querySelector("form").elements;
+  fields.room.value = "D2";
+  submit();
+  check(JSON.stringify(writes.shift()) === '{"room":"D2"}', "Unrelated edit changed old times");
+  await edit();
+  fields = root.querySelector("form").elements;
+  const { start_time, end_time } = fields;
+  select(start_time, "11:00");
+  check(!end_time.value && end_time.options.length === 2 && end_time.options[1].value === "11:45", "Shift boundary lost");
+  select(start_time, "12:30");
+  check(end_time.options.length === 7 && !end_time.value, "Wrong afternoon options");
+  select(end_time, "14:55");
+  submit();
+  const times = writes.shift();
+  check(times.start_time === "12:30" && times.end_time === "14:55", "Wrong class times");
+  existing.enrolled_count = 1;
+  await edit();
+  fields = root.querySelector("form").elements;
+  check(fields.day_of_week.disabled && fields.start_time.disabled && fields.end_time.disabled, "Enrolled class unlocked");
+
+  await managementForm(root, "terms", null, "Create term", signal, () => {});
+  fields = root.querySelector("form").elements;
+  for (const phase of ["course", "class"]) {
+    const start = fields[phase + "_reg_start"], end = fields[phase + "_reg_end"];
+    check(start.type === "datetime-local" && end.type === "datetime-local", "Expected full timestamps");
+    start.value = "2027-01-02T06:59";
+    end.value = "2027-01-02T07:01";
+  }
+  submit();
+  const term = writes.shift();
+  for (const phase of ["course", "class"]) {
+    check(term[phase + "_reg_start"] === "2027-01-01T23:59:00.000Z" &&
+      term[phase + "_reg_end"] === "2027-01-02T00:01:00.000Z", "Lost minute precision or wrong timezone");
+  }
+  result.textContent = "PASS";
+} catch (error) {
+  result.textContent = "FAIL " + error.message;
+}
+</script>
