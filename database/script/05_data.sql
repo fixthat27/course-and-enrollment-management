@@ -29,27 +29,59 @@ INSERT INTO dbo.Users (id, email, password_hash, full_name, dob, gender, role, s
 (3, 'demo3@example.org', '$argon2id$v=19$m=65536,t=3,p=4$GyX26Xbn4RYQB/jKO3UOvg$TpUe5L/S09ogNTzQJPg76zdntOh5Xa1V4idOYPdbJtc', N'Demo 3', '1988-11-02', 'Male', 'Manager', 'Active'),
 
 -- Lecturers (IDs 4..8)
-(4, 'demo4@example.org', '$argon2id$v=19$m=65536,t=3,p=4$Corqp5X5wz3BtO75of7+gw$KnhRzW2zflovdV/dyRsseL1Ibh6SOsgUZYuFp+KakqI', N'Demo 4', '1978-03-12', 'Male', 'Lecturer', 'Active'),
-(5, 'demo5@example.org', '$argon2id$v=19$m=65536,t=3,p=4$5TQRXIHvn0cHjRIplAWq0g$XLyMg2dqYCDqq0KJY7nfdAzd2wOG2HUTi2L6T8/+ASA', N'Demo 5', '1975-07-25', 'Female', 'Lecturer', 'Active'),
-(6, 'demo6@example.org', '$argon2id$v=19$m=65536,t=3,p=4$M3sGhh0ssh20WxnlV7cj5Q$F3Y7moZVZJBcErTJ5pSr28ntBLNcb1mB0ossWxGL+XE', N'Demo 6', '1983-01-19', 'Male', 'Lecturer', 'Active'),
-(7, 'demo7@example.org', '$argon2id$v=19$m=65536,t=3,p=4$YDEH+5kn3+UzlEcivCGy/w$aXAmMUdYevrOmUbiPAmAPCcUFOl3nup/Y5ZoIwgY6G8', N'Đặng Anh Demo', '1990-09-30', 'Male', 'Lecturer', 'Active'),
-(8, 'demo8@example.org', '$argon2id$v=19$m=65536,t=3,p=4$bVr1jcIZVYESlSqxuO2rwQ$oNyZAzbfgQQZH9PmcGZ45eUaN7VsBqrZpDuUZgOmIFA', N'Demo 8', '1982-12-10', 'Female', 'Lecturer', 'Inactive'),
+(4, 'demo4@example.org', '$argon2id$v=19$m=65536,t=3,p=4$Corqp5X5wz3BtO75of7+gw$KnhRzW2zflovdV/dyRsseL1Ibh6SOsgUZYuFp+KakqI', N'Nguyễn Đức Khang', '1978-03-12', 'Male', 'Lecturer', 'Active'),
+(5, 'demo5@example.org', '$argon2id$v=19$m=65536,t=3,p=4$5TQRXIHvn0cHjRIplAWq0g$XLyMg2dqYCDqq0KJY7nfdAzd2wOG2HUTi2L6T8/+ASA', N'Lê Thu Hằng', '1975-07-25', 'Female', 'Lecturer', 'Active'),
+(6, 'demo6@example.org', '$argon2id$v=19$m=65536,t=3,p=4$M3sGhh0ssh20WxnlV7cj5Q$F3Y7moZVZJBcErTJ5pSr28ntBLNcb1mB0ossWxGL+XE', N'Trần Minh Hải', '1983-01-19', 'Male', 'Lecturer', 'Active'),
+(7, 'demo7@example.org', '$argon2id$v=19$m=65536,t=3,p=4$YDEH+5kn3+UzlEcivCGy/w$aXAmMUdYevrOmUbiPAmAPCcUFOl3nup/Y5ZoIwgY6G8', N'Đặng Anh Quân', '1990-09-30', 'Male', 'Lecturer', 'Active'),
+(8, 'demo8@example.org', '$argon2id$v=19$m=65536,t=3,p=4$bVr1jcIZVYESlSqxuO2rwQ$oNyZAzbfgQQZH9PmcGZ45eUaN7VsBqrZpDuUZgOmIFA', N'Vũ Ngọc Mai', '1982-12-10', 'Female', 'Lecturer', 'Inactive'),
 
 -- Students (IDs 9..15)
-(9,  'demo9@example.org', '$argon2id$v=19$m=65536,t=3,p=4$v98UobOVpMQXjtjRYg3wyA$BHlOSyy2FmDTi7j94oGRMGS+V6ZfT7p7R+CMWKbc/Vc', N'Demo 9', '2006-02-11', 'Male', 'Student', 'Active'),
-(10, 'demo10@example.org', '$argon2id$v=19$m=65536,t=3,p=4$l17ZH8uSBBxwG0m4TCstgg$JwI0nzEs5Crg9E0oJjIvO26IuFy3HuGaoV8Rs2jusYE', N'Demo 10', '2006-09-14', 'Female', 'Student', 'Active'),
-(11, 'demo11@example.org', '$argon2id$v=19$m=65536,t=3,p=4$89/nZ3YapeUe3K9ahtsC6g$/a5YN5aPyZM/CAtAxxgQkCuzkNWzBwJSvD1FJF+jB8k', N'Demo 11', '2005-02-14', 'Male', 'Student', 'Active'),
-(12, 'demo12@example.org', '$argon2id$v=19$m=65536,t=3,p=4$LsKLfbdbuXAxe7k7y71pUQ$CSxCIDndO2g/M+kOu8fa5Q79pmMBgGmqKFuU6ESZIx0', N'Demo 12', '2005-11-05', 'Female', 'Student', 'Active'),
-(13, 'demo13@example.org', '$argon2id$v=19$m=65536,t=3,p=4$O4DfmCD9sUyL0wIKxN+iyw$e5L6BAbDYAR9g2pdR0QZnP4VrMAHUfd4cu+sVP8ICBo', N'Demo 13', '2006-06-21', 'Male', 'Student', 'Active'),
-(14, 'demo14@example.org', '$argon2id$v=19$m=65536,t=3,p=4$MKE98AT/sULgsqAAdWQGYg$o1oQMF+lWoZMjtTilHfnkgUF0tZOl+46ZgaDadY5eeo', N'Demo 14', '2004-09-09', 'Male', 'Student', 'Suspended'),
-(15, 'demo15@example.org', '$argon2id$v=19$m=65536,t=3,p=4$afGEuW+cH/c4Pc+WqSAVgQ$iHtxZM0Jro674UQN96xn3aBZsMPfl/cfyliusOw3fRg', N'Demo 15', '2007-01-30', 'Female', 'Student', 'Active');
+(9,  'demo9@example.org', '$argon2id$v=19$m=65536,t=3,p=4$v98UobOVpMQXjtjRYg3wyA$BHlOSyy2FmDTi7j94oGRMGS+V6ZfT7p7R+CMWKbc/Vc', N'Trần Khánh Duy', '2006-02-11', 'Male', 'Student', 'Active'),
+(10, 'demo10@example.org', '$argon2id$v=19$m=65536,t=3,p=4$l17ZH8uSBBxwG0m4TCstgg$JwI0nzEs5Crg9E0oJjIvO26IuFy3HuGaoV8Rs2jusYE', N'Nguyễn Minh Châu', '2006-09-14', 'Female', 'Student', 'Active'),
+(11, 'demo11@example.org', '$argon2id$v=19$m=65536,t=3,p=4$89/nZ3YapeUe3K9ahtsC6g$/a5YN5aPyZM/CAtAxxgQkCuzkNWzBwJSvD1FJF+jB8k', N'Đỗ Quang Huy', '2005-02-14', 'Male', 'Student', 'Active'),
+(12, 'demo12@example.org', '$argon2id$v=19$m=65536,t=3,p=4$LsKLfbdbuXAxe7k7y71pUQ$CSxCIDndO2g/M+kOu8fa5Q79pmMBgGmqKFuU6ESZIx0', N'Lê Hoài An', '2005-11-05', 'Female', 'Student', 'Active'),
+(13, 'demo13@example.org', '$argon2id$v=19$m=65536,t=3,p=4$O4DfmCD9sUyL0wIKxN+iyw$e5L6BAbDYAR9g2pdR0QZnP4VrMAHUfd4cu+sVP8ICBo', N'Phạm Nhật Minh', '2006-06-21', 'Male', 'Student', 'Active'),
+(14, 'demo14@example.org', '$argon2id$v=19$m=65536,t=3,p=4$MKE98AT/sULgsqAAdWQGYg$o1oQMF+lWoZMjtTilHfnkgUF0tZOl+46ZgaDadY5eeo', N'Bùi Anh Tú', '2004-09-09', 'Male', 'Student', 'Suspended'),
+(15, 'demo15@example.org', '$argon2id$v=19$m=65536,t=3,p=4$afGEuW+cH/c4Pc+WqSAVgQ$iHtxZM0Jro674UQN96xn3aBZsMPfl/cfyliusOw3fRg', N'Vũ Thanh Hà', '2007-01-30', 'Female', 'Student', 'Active');
 
 -- Stable synthetic IDs for additional students and an active lecturer with no classes.
-;WITH numbers AS (SELECT 16 AS n UNION ALL SELECT n+1 FROM numbers WHERE n < 46)
 INSERT dbo.Users (id,email,password_hash,full_name,role)
-SELECT n, CONCAT('demo',n,'@example.org'), u.password_hash, CONCAT(N'Demo ',n),
-       CASE WHEN n = 46 THEN 'Lecturer' ELSE 'Student' END
-FROM numbers CROSS JOIN dbo.Users u WHERE u.id = 9;
+SELECT person.id, CONCAT('demo',person.id,'@example.org'), u.password_hash, person.full_name,
+       CASE WHEN person.id = 46 THEN 'Lecturer' ELSE 'Student' END
+FROM (VALUES
+    (16, N'Ngô Thảo Linh'),
+    (17, N'Trịnh Hải Nam'),
+    (18, N'Phạm Gia Hân'),
+    (19, N'Lý Tuấn Kiệt'),
+    (20, N'Nguyễn Khánh Vy'),
+    (21, N'Trần Đức Hiếu'),
+    (22, N'Đinh Thu Trang'),
+    (23, N'Lê Duy Khánh'),
+    (24, N'Đặng Trà My'),
+    (25, N'Bùi Minh Triết'),
+    (26, N'Phan Ngọc Diệp'),
+    (27, N'Võ Quốc Bảo'),
+    (28, N'Đỗ Phương Anh'),
+    (29, N'Nguyễn Hoàng Lâm'),
+    (30, N'Trần Thùy Dương'),
+    (31, N'Vũ Nhật Long'),
+    (32, N'Phạm Thanh Trúc'),
+    (33, N'Lê Anh Khoa'),
+    (34, N'Đinh Kim Ngân'),
+    (35, N'Bùi Hải Đăng'),
+    (36, N'Đỗ Hà Phương'),
+    (37, N'Trịnh Đức Anh'),
+    (38, N'Ngô Quỳnh Chi'),
+    (39, N'Nguyễn Quang Vinh'),
+    (40, N'Võ Minh Thư'),
+    (41, N'Phan Thành Đạt'),
+    (42, N'Trần Bảo Ngọc'),
+    (43, N'Đặng Khôi Nguyên'),
+    (44, N'Lê Mai Anh'),
+    (45, N'Hoàng Khánh Linh'),
+    (46, N'Phạm Việt Phương')
+) AS person(id, full_name)
+CROSS JOIN dbo.Users u WHERE u.id = 9;
 SET IDENTITY_INSERT dbo.Users OFF;
 GO
 
@@ -118,10 +150,22 @@ INSERT INTO dbo.Courses (id, course_code, title, description, credits, departmen
 (4, 'EE2010', N'Kỹ thuật điện đại cương', N'Các nguyên lý và mạch điện cơ bản', 3, 2, 'Active', 0.40, 0.60),
 (5, 'MI1111', N'Giải tích I', N'Phép tính vi tích phân một biến hàm số', 4, 3, 'Active', 0.40, 0.60);
 
-INSERT dbo.Courses (id, course_code, title, credits, department_id, status, progress_weight, final_weight)
-SELECT id - 10, CONCAT('LAB',id - 10), CONCAT(N'Học phần thực hành ',id - 10),
-       3, id % 5 + 1, CASE WHEN id = 30 THEN 'Inactive' ELSE 'Active' END, 0.30, 0.70
-FROM dbo.Students WHERE id BETWEEN 16 AND 30;
+INSERT dbo.Courses (id, course_code, title, credits, department_id, status, progress_weight, final_weight) VALUES
+(6, 'LAB6', N'Thực hành đo lường điện', 3, 2, 'Active', 0.30, 0.70),
+(7, 'MI2030', N'Thực hành tính toán khoa học', 3, 3, 'Active', 0.30, 0.70),
+(8, 'PH2020', N'Thực hành quang học', 3, 4, 'Active', 0.30, 0.70),
+(9, 'FL2030', N'Thực hành viết tiếng Anh kỹ thuật', 3, 5, 'Active', 0.30, 0.70),
+(10, 'LAB10', N'Discrete Math', 3, 1, 'Active', 0.30, 0.70),
+(11, 'EE2020', N'Mạch điện tương tự', 3, 2, 'Active', 0.30, 0.70),
+(12, 'MI1124E', N'Calculus 2', 3, 3, 'Active', 0.30, 0.70),
+(13, 'PH1110E', N'Basic Physics', 3, 4, 'Active', 0.30, 0.70),
+(14, 'FL2010', N'Tiếng Anh học thuật', 3, 5, 'Active', 0.30, 0.70),
+(15, 'LAB15', N'Operating System', 3, 1, 'Active', 0.30, 0.70),
+(16, 'LAB16', N'Embedded Systems', 3, 2, 'Active', 0.30, 0.70),
+(17, 'MI1134E', N'Derivative equations and series', 3, 3, 'Active', 0.30, 0.70),
+(18, 'PH2030', N'Vật lý bán dẫn', 3, 4, 'Active', 0.30, 0.70),
+(19, 'FL2020', N'Biên dịch văn bản kỹ thuật', 3, 5, 'Active', 0.30, 0.70),
+(20, 'LAB20', N'Object-oriented Programming', 3, 1, 'Inactive', 0.30, 0.70);
 
 SET IDENTITY_INSERT dbo.Courses OFF;
 GO
@@ -182,8 +226,15 @@ VALUES (41,1,'IT3011-02',4,'B1-201',3,'07:00','09:00',25,'Open'),
        (45,2,'IT3020-02',5,'B1-202',2,'08:00','09:30',30,'Open'),
        (46,2,'IT3020-03',5,'B1-202',2,'09:30','11:00',30,'Open');
 INSERT dbo.CourseClasses (id,offering_id,class_code,lecturer_id,room,day_of_week,start_time,end_time,capacity,status)
-SELECT id,id,CONCAT('LAB-',id),5,CONCAT('LAB-',course_id),course_id % 7 + 1,'15:30','17:00',50,status
-FROM dbo.CourseOfferings WHERE id BETWEEN 6 AND 40;
+SELECT o.id, o.id, CONCAT('LAB-', o.id), 5, location.room,
+       o.course_id % 7 + 1, '15:30', '17:00', 50, o.status
+FROM dbo.CourseOfferings o
+JOIN (VALUES
+    (6,'C1-204'), (7,'D3-302'), (8,'D9-203'), (9,'D4-305'), (10,'B1-303'),
+    (11,'C1-206'), (12,'D3-401'), (13,'D9-205'), (14,'D4-307'), (15,'B1-405'),
+    (16,'C1-308'), (17,'D3-403'), (18,'D9-304'), (19,'D4-402'), (20,'B1-407')
+) AS location(course_id, room) ON location.course_id = o.course_id
+WHERE o.id BETWEEN 6 AND 40;
 SET IDENTITY_INSERT dbo.CourseClasses OFF;
 GO
 
