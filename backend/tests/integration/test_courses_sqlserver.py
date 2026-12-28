@@ -297,11 +297,11 @@ def test_get_offerings_combines_case_insensitive_like_filters(db):
     client = authorized_client()
     cases = [
         ({"course_code": "t30"}, [1, other_offering, 2]),
-        ({"course_title": "Ữ LIỆ"}, [1, other_offering, 2]),
-        ({"department_name": "ÔNG NGHỆ", "course_code": "IT"}, [1, other_offering, 2, 3]),
+        ({"course_title": "DATA"}, [1, other_offering, 2]),
+        ({"department_name": "TECHNOLOGY", "course_code": "IT"}, [1, other_offering, 2, 3]),
         ({"term": "025", "course_code": "IT"}, [other_offering]),
-        ({"course_code": "301", "course_title": "SỞ", "department_name": "Thông", "term": "261"}, [1]),
-        ({"course_code": "t30", "department_name": "Điện"}, []),
+        ({"course_code": "301", "course_title": "BASE", "department_name": "Information", "term": "261"}, [1]),
+        ({"course_code": "t30", "department_name": "Electrical"}, []),
     ]
     for filters, expected_ids in cases:
         response = client.get(f"{BASE}/offerings", params=filters)
@@ -441,6 +441,18 @@ def test_department_cannot_silently_clear_a_profile(db):
     assert db.cursor().execute("SELECT department_id FROM dbo.Students WHERE id = 9").fetchval() == department_id
 
 
+def all_items(client, path, **params):
+    rows = []
+    while True:
+        response = client.get(path, params={**params, "limit": 100, "offset": len(rows)})
+        assert response.status_code == 200, response.text
+        page = response.json()
+        rows.extend(page["items"])
+        if len(rows) == page["total"]:
+            return rows
+        assert page["items"] and len(rows) < page["total"]
+
+
 def test_catalog_auth_visibility_and_paging(db):
     client = authorized_client()
     for uri in ("courses", "offerings", "terms", "departments", "classes"):
@@ -460,7 +472,7 @@ def test_catalog_auth_visibility_and_paging(db):
         check_error(reader.get(MANAGER + "/classes"), 403, "FORBIDDEN")
         assert reader.get(BASE + "/1").status_code == 404
         assert reader.get(BASE + "/offerings/2").status_code == 404
-        assert {row["id"] for row in reader.get(BASE + "/offerings").json()} == set(range(3, 20))
+        assert {row["id"] for row in reader.get(BASE + "/offerings").json()} == set(range(3, 20)) | set(range(1001, 1151))
         assert not reader.get(BASE, params={"q": "IT3011"}).json()
     assert client.get(BASE + "/1").json()["status"] == "Inactive"
     assert client.get(BASE + "/classes/1").json()["capacity"] == 60
@@ -524,12 +536,11 @@ def test_future_terms_defaults_and_archives(db):
     for resource, flag in (("terms", "archive"), ("courses", "inactive_only"),
                            ("offerings", "archive"), ("classes", "archive")):
         def ids(params):
-            page = client.get(MANAGER + "/" + resource, params={"limit": 100, **params}).json()
-            return {row["id"] for row in page["items"]}
+            return {row["id"] for row in all_items(client, MANAGER + "/" + resource, **params)}
         active, old = ids({flag: False}), ids({flag: True})
         assert not active & old and active | old == ids({})
         if resource == "terms":
-            assert active == {1, future["id"]} and old == {2, 3}
+            assert active == {1, future["id"]} and old == set(range(2, 289))
         if resource == "offerings":
             assert offering["id"] in active
 
@@ -563,7 +574,30 @@ def test_seed_integrity_and_demo_states(db):
     cursor = db.cursor()
     assert cursor.execute("SELECT * FROM dbo.vw_IntegrityIssues").fetchall() == []
     assert cursor.execute("SELECT COUNT(*) FROM dbo.Terms WHERE is_current=1").fetchval() == 1
-    assert cursor.execute("SELECT COUNT(*) FROM dbo.StudentCourseRequests").fetchval() >= 100
+    counts = {
+        "Departments": 305, "Users": 946, "Managers": 303, "Lecturers": 306, "Students": 337,
+        "Terms": 288, "Courses": 320, "CourseOfferings": 340, "LecturersCourseParticipations": 338,
+        "CourseClasses": 346, "StudentCourseRequests": 433, "StudentClassRequests": 429,
+        "StudentEnrollments": 427,
+    }
+    for table, expected in counts.items():
+        assert cursor.execute(f"SELECT COUNT(*) FROM dbo.{table}").fetchval() == expected, table
+    assert cursor.execute("""
+        SELECT COUNT(DISTINCT full_name) FROM dbo.Users WHERE id > 1000
+    """).fetchval() == 900
+    assert cursor.execute("""
+        SELECT COUNT(*) FROM dbo.Users WHERE full_name IN (N'Nguyễn Minh Khôi', N'Amelia Parker')
+    """).fetchval() == 2
+    assert cursor.execute("""
+        SELECT COUNT(*) FROM dbo.Students s
+        JOIN dbo.StudentCourseRequests cr ON cr.student_id=s.id
+        JOIN dbo.StudentClassRequests r ON r.course_request_id=cr.id AND r.student_id=s.id
+        JOIN dbo.StudentEnrollments e ON e.class_request_id=r.id AND e.course_request_id=cr.id
+        JOIN dbo.CourseClasses cl ON cl.id=r.class_id AND cl.offering_id=cr.offering_id
+        JOIN dbo.CourseOfferings o ON o.id=cl.offering_id
+        JOIN dbo.LecturersCourseParticipations p ON p.lecturer_id=cl.lecturer_id AND p.course_id=o.course_id
+        WHERE s.id > 3000 AND cr.status='Locked' AND r.status='Locked'
+    """).fetchval() == 300
     assert [tuple(row) for row in cursor.execute("""
         SELECT enrolled_count, remaining_seats FROM dbo.vw_ReportClassCapacity
         WHERE class_id IN (41,42,43) ORDER BY class_id
@@ -648,13 +682,13 @@ def test_report_pages(db):
         assert len(result.json()["items"]) == 1 and result.json()["total"] > 1
         empty = client.get(url, params={"term_id":2,"offset":999}).json()
         assert not empty["items"] and empty["total"] == result.json()["total"]
-    stats = client.get(MANAGER + "/reports/grade-statistics?term_id=1&limit=100").json()["items"]
+    stats = all_items(client, MANAGER + "/reports/grade-statistics", term_id=1)
     first = next(item for item in stats if item["class_id"] == 1)
     assert first["average"] == first["median"] == 9.25
     assert first["modes"] == [9, 9.5] and first["variance"] == 0.125
     empty = next(item for item in stats if item["class_id"] == 41)
     assert empty["average"] is None and empty["modes"] == []
-    demand = client.get(MANAGER + "/reports/course-demand?term_id=1").json()["items"]
+    demand = all_items(client, MANAGER + "/reports/course-demand", term_id=1)
     sample = next(item for item in demand if item["offering_id"] == 1)
     assert (sample["total_course_requests"], sample["locked_requests"], sample["enrolled_count"]) == (8, 7, 5)
     assert any(item["conversion_percent"] is None for item in demand)
@@ -721,14 +755,14 @@ def test_windows_do_not_mutate_catalog_or_drafts(db):
 
 def test_filters_sort_and_literal_characters(db):
     client = authorized_client()
-    result = client.get(MANAGER + "/classes?limit=100")
+    result = all_items(client, MANAGER + "/classes")
     expected = db.cursor().execute("""
         SELECT cl.id FROM dbo.CourseClasses cl
         JOIN dbo.CourseOfferings o ON o.id=cl.offering_id
         JOIN dbo.Courses c ON c.id=o.course_id JOIN dbo.Departments d ON d.id=c.department_id
         ORDER BY d.name,cl.class_code,cl.id
     """)
-    assert [r["id"] for r in result.json()["items"]] == [r[0] for r in expected]
+    assert [r["id"] for r in result] == [r[0] for r in expected]
     body = {"course_code": "LAB_A", "title": "Test [100%]", "credit": 1, "department_id": 1,
             "progress_weight": 1, "final_weight": 0}
     assert client.post(MANAGER + "/courses", json=body).status_code == 201
@@ -791,7 +825,7 @@ def test_only_one_deadline_coordinator_can_run(db):
         other.rollback()
 
 
-@pytest.mark.parametrize("role,expected", [("Lecturer", "GV4002"), ("Manager", "MGR0004")])
+@pytest.mark.parametrize("role,expected", [("Lecturer", "GV4302"), ("Manager", "MGR0304")])
 def test_staff_code_continues_seed_and_stops_at_limit(db, role, expected, monkeypatch):
     monkeypatch.setattr("app.modules.identity.manage_user.service.notify_account_created", Mock())
     client = authorized_client()
@@ -840,8 +874,8 @@ def test_list_sort_before_pagination(db, resource, name, code):
 def test_account_and_lecturer_sort(db):
     client = authorized_client()
     for sort in ("department", "name", "code"):
-        rows = client.get(MANAGER + "/users", params={"sort": sort, "limit": 100}).json()["items"]
-        assert len(rows) == 46
+        rows = all_items(client, MANAGER + "/users", sort=sort)
+        assert len(rows) == len({row["id"] for row in rows}) == 946
         if sort == "department":
             assert rows[-1]["department_id"] is None
         elif sort == "name":

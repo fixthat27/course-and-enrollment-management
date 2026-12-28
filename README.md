@@ -85,7 +85,7 @@ For a fresh local database, run the following in one SQLCMD session from the rep
 GO
 ```
 
-For SQL Server 2017+ use compatibility level 110 or higher for the analytics views. Use synthetic demo accounts only on an isolated database. The seed creates three terms, 20 courses, 40 offerings, 46 classes and 127 enrollments. It opens two real UTC windows relative to the time the script runs. A Manager can change the dates in **Terms**.
+For SQL Server 2017+ use compatibility level 110 or higher for the analytics views. Use synthetic demo accounts only on an isolated database. The seed creates 305 departments, 946 users (303 managers, 306 lecturers and 337 students), 288 terms, 320 courses, 340 offerings, 346 classes and 427 enrollments. The 285 extra historical terms cover 1930–2024 and have no registration windows. Each of the 300 new sections has one lecturer and one student. Sample names mix English and Vietnamese, and catalog entries are in English. It opens two real UTC windows relative to the time the script runs. A Manager can change the dates in **Terms**.
 
 #### Existing local database
 
