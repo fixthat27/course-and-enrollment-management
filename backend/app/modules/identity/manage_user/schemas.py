@@ -14,30 +14,61 @@ Role = Literal["Student", "Lecturer", "Manager"]
 AccountStatus = Literal["Active", "Inactive", "Locked", "Suspended"]
 
 
-class Profile(InputModel):
-    """Role-specific fields submitted when creating or editing an account profile."""
+class StudentProfileCreate(InputModel):
+    """Optional enrollment details for server-issued student accounts."""
 
-    student_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
-    lecturer_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
-    manager_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
     department_id: int | None = Field(None, gt=0)
     admission_year: int | None = Field(None, ge=1956)
     status: Literal["Undergraduate", "Graduate", "Postgraduate"] | None = None
 
 
-class UserCreate(InputModel):
+class Profile(StudentProfileCreate):
+    """Writable profile fields. Student and lecturer codes are issued only at creation."""
+
+    manager_code: str | None = Field(None, min_length=1, max_length=20, pattern=r"\S")
+
+
+class AccountCreate(InputModel):
     """Manager request to create an account and its matching role profile together."""
 
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=1, max_length=150, pattern=r"\S")
     dob: date | None = None
     gender: Literal["Male", "Female", "Other"] | None = None
-    role: Role = "Student"
     status: AccountStatus = "Active"
     profile: Profile = Field(default_factory=Profile)
 
     validate_profile = model_validator(mode="after")(validate_profile)
+
+
+class StudentCreate(AccountCreate):
+    """Student login credentials are issued by the server."""
+
+    role: Literal["Student"] = "Student"
+    personal_email: EmailStr = Field(max_length=254, description="Email to send issued credentials to for this creation only; not persisted")
+
+    profile: StudentProfileCreate = Field(default_factory=StudentProfileCreate)
+
+
+class LecturerProfileCreate(InputModel):
+    """Department used to issue the lecturer login."""
+
+    department_id: int = Field(gt=0)
+
+
+class LecturerCreate(AccountCreate):
+    """A lecturer receives credentials at their personal address."""
+
+    role: Literal["Lecturer"]
+    personal_email: EmailStr = Field(max_length=254, description="Email to send issued credentials to for this creation only; not persisted")
+    profile: LecturerProfileCreate = Field(...)
+
+
+class UserCreate(AccountCreate):
+    """Manager supplies login credentials for staff accounts."""
+
+    role: Literal["Manager"]
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
 
 
 class UserUpdate(InputModel):
@@ -90,7 +121,7 @@ class UserListResponse(BaseModel):
     offset: int
 
 
-UserRegister = UserCreate
+UserRegister = StudentCreate | LecturerCreate | UserCreate
 
 
 UserUpdateRequest = UserUpdate

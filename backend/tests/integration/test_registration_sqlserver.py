@@ -140,13 +140,15 @@ def test_concurrent_lecturer_assignments_across_offerings(term):
                               *parents).fetchval() == 1
 
 
-def test_concurrent_student_codes(term):
-    from app.modules.identity.manage_user.schemas import UserCreate
+def test_concurrent_student_codes(term, monkeypatch):
+    from app.modules.identity.manage_user.schemas import StudentCreate
     from app.modules.identity.manage_user.service import create_user
 
+    monkeypatch.setattr("app.modules.identity.manage_user.service.notify_account_created", lambda *args: None)
+
     def create():
-        account = create_user(UserCreate(email=f"{uuid4().hex}@example.org", password=uuid4().hex,
-                                         full_name="Concurrent Student", profile={"admission_year": 2024}))
+        account = create_user(StudentCreate(personal_email=f"{uuid4().hex}@example.org",
+                                            full_name="Concurrent Student", profile={"admission_year": 2024}))
         return account["profile"]["student_code"]
 
     first, second = sorted(race(create, create))
@@ -155,13 +157,20 @@ def test_concurrent_student_codes(term):
 
 
 @pytest.mark.parametrize("role,prefix", [("Lecturer", "GV"), ("Manager", "MGR")])
-def test_concurrent_staff_codes(term, role, prefix):
-    from app.modules.identity.manage_user.schemas import UserCreate
+def test_concurrent_staff_codes(term, role, prefix, monkeypatch):
+    from app.modules.identity.manage_user.schemas import LecturerCreate, UserCreate
     from app.modules.identity.manage_user.service import create_user
 
+    monkeypatch.setattr("app.modules.identity.manage_user.service.notify_account_created", lambda *args: None)
+
     def create():
-        account = create_user(UserCreate(email=f"{uuid4().hex}@example.org", password=uuid4().hex,
-                                         full_name="Concurrent Staff", role=role))
+        email = f"{uuid4().hex}@example.org"
+        if role == "Lecturer":
+            payload = LecturerCreate(personal_email=email, full_name="Concurrent Staff", role=role,
+                                     profile={"department_id": 1})
+        else:
+            payload = UserCreate(email=email, password=uuid4().hex, full_name="Concurrent Staff", role=role)
+        account = create_user(payload)
         return account["profile"][role.lower() + "_code"]
 
     first, second = sorted(race(create, create))

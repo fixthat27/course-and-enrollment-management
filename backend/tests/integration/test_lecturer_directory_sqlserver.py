@@ -55,10 +55,11 @@ def test_directory_contract(directory):
         cursor.execute("REVERT")
 
 
-def test_unassigned_lecturer_and_directory_sort(directory):
+def test_unassigned_lecturer_and_directory_sort(directory, monkeypatch):
+    monkeypatch.setattr("app.modules.identity.manage_user.service.notify_account_created", lambda *args: None)
     created = authorized_client().post("/api/v1/manager/users", json={
-        "role": "Lecturer", "full_name": "AAA Lecturer", "email": "unassigned@example.org",
-        "password": "TestOnly123",
+        "role": "Lecturer", "full_name": "AAA Lecturer", "personal_email": "unassigned@example.org",
+        "profile": {"department_id": 1},
     })
     assert created.status_code == 201, created.text
     code = created.json()["profile"]["lecturer_code"]

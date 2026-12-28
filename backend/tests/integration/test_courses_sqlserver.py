@@ -486,14 +486,15 @@ def test_invalid_assignment_and_offering_edits_are_atomic(db):
     assert client.get(parent).json() == offering
 
 
-def test_generated_student_codes_and_account_filters(db):
+def test_generated_student_codes_and_account_filters(db, monkeypatch):
+    monkeypatch.setattr("app.modules.identity.manage_user.service.notify_account_created", Mock())
     from app.modules.identity.validations import admission_year_now
 
     client = authorized_client()
     year = admission_year_now()
     for number in (1, 2):
         response = client.post(MANAGER + "/users", json={
-            "email": f"new{number}@example.org", "password": "TestOnly123", "full_name": "New student",
+            "personal_email": f"new{number}@example.org", "full_name": "New student",
         })
         assert response.status_code == 201, response.text
         profile = response.json()["profile"]
@@ -791,13 +792,20 @@ def test_only_one_deadline_coordinator_can_run(db):
 
 
 @pytest.mark.parametrize("role,expected", [("Lecturer", "GV4002"), ("Manager", "MGR0004")])
-def test_staff_code_continues_seed_and_stops_at_limit(db, role, expected):
+def test_staff_code_continues_seed_and_stops_at_limit(db, role, expected, monkeypatch):
+    monkeypatch.setattr("app.modules.identity.manage_user.service.notify_account_created", Mock())
     client = authorized_client()
     payload = dict(role=role, full_name="Staff", email="new@example.org", password="TestOnly123")
+    if role == "Lecturer":
+        payload = dict(role=role, full_name="Staff", personal_email="new@example.org", profile={"department_id": 1})
     result = client.post(MANAGER + "/users", json=payload)
     assert result.status_code == 201, result.text
     key = role.lower() + "_code"
     assert result.json()["profile"][key] == expected
+    if role == "Lecturer":
+        db.cursor().execute("UPDATE dbo.Lecturers SET lecturer_code='GV9999' WHERE id=?", result.json()["id"])
+        check_error(client.post(MANAGER + "/users", json=payload), 409, "DUPLICATE_CODE")
+        return
     last = {key: expected[:-4] + "9999"}
     assert client.post(MANAGER + "/users", json=dict(payload, email="last@example.org", profile=last)).status_code == 201
     check_error(client.post(MANAGER + "/users", json=dict(payload, email="extra@example.org")), 409, "DUPLICATE_CODE")

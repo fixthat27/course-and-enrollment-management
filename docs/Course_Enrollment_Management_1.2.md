@@ -116,7 +116,7 @@ Bỏ chọn một request `Selected` là xóa dòng, không có trạng thái Ca
 #### A. Tài khoản và dữ liệu danh mục
 
 - **BR-01:** `Users.role` phải khớp đúng một hồ sơ trong `Students`, `Lecturers` hoặc `Managers`. PK/FK chung bảo đảm tối đa một hồ sơ trong từng bảng, nhưng không tự bảo đảm tính loại trừ giữa ba bảng. Tạo tài khoản và hồ sơ trong cùng transaction; không đổi role tùy tiện.
-- **BR-02:** Email, student_code, lecturer_code, manager_code, course_code và tên khoa là duy nhất theo ERD. `Users.status` quyết định khả năng đăng nhập và thao tác. `Students.status` (Undergraduate/Graduate/Postgraduate) chỉ là thông tin hồ sơ, không dùng để phân quyền.
+- **BR-02:** Email, student_code, lecturer_code, manager_code, course_code và tên khoa là duy nhất theo ERD. Mã sinh viên và mã giảng viên do hệ thống cấp khi tạo tài khoản và không được sửa sau khi cấp. `Users.status` quyết định khả năng đăng nhập và thao tác. `Students.status` (Undergraduate/Graduate/Postgraduate) chỉ là thông tin hồ sơ, không dùng để phân quyền.
 - **BR-03:** `Courses` là danh mục học phần; `CourseOfferings` là một học phần được mở trong một học kỳ; `CourseClasses` là lớp cụ thể thuộc offering. DDL bảo đảm UNIQUE (academic_year, semester), (course_id, term_id) và class_code toàn bảng.
 - **BR-04:** Chỉ cho tạo offering mới cho course Active. Student chỉ tạo lựa chọn mới với course Active, offering Open; lớp phải Open khi chọn/khóa. Không xóa cứng dữ liệu có tham chiếu; dùng trạng thái nếu bảng có hỗ trợ, hoặc từ chối thao tác xóa.
 
@@ -674,15 +674,15 @@ Response 200:
 
 ```json
 {
-  "email": "student@example.edu.vn", "password": "example-password",
+  "personal_email": "student@example.org",
   "full_name": "Nguyen Van A", "dob": null, "gender": null, "role": "Student",
   "profile": {"department_id": 1}
 }
 ```
 
-Khi tạo Student, mặc định tài khoản Active, bậc học Undergraduate và năm nhập học là năm hiện tại ở Việt Nam. Có thể bỏ qua profile. Nếu thiếu student_code, backend cấp mã SV + năm nhập học + 5 chữ số tăng dần từ 00001 theo năm, dưới khóa trong transaction tạo tài khoản. API vẫn nhận mã tường minh từ client cũ. Khi bỏ qua mã, Lecturer nhận GVXXXX, Manager nhận MGRXXXX. Mỗi vai trò có dãy riêng từ 0001 đến 9999, tiếp theo hậu tố số lớn nhất đã có (kể cả MGR003). Cấp mã trong transaction có khóa, hết dãy trả 409 DUPLICATE_CODE. Bấm ảnh hoặc tên ở góc phải để xem hồ sơ từ GET /auth/me.
+Khi tạo Student, mặc định tài khoản Active, bậc học Undergraduate và năm nhập học là năm hiện tại ở Việt Nam. Có thể bỏ qua profile. Backend cấp mã SV + năm nhập học + 5 chữ số tăng dần từ 00001 theo năm, dưới khóa trong transaction tạo tài khoản. Student gửi personal_email thay cho thông tin đăng nhập, không gửi email, password hay profile.student_code. Backend sinh email đăng nhập theo tên và hậu tố mã sinh viên ở domain example.com, băm mật khẩu ngẫu nhiên và gửi thông tin đăng nhập đến email cá nhân sau commit. Lecturer gửi personal_email và profile.department_id của khoa có email hợp lệ. Backend cấp email dạng thinhpd.lecturer.soict00123@example.com từ tên, phần trước @ của email khoa và số thứ tự trong mã GV. Mật khẩu ngẫu nhiên gửi đến email cá nhân sau commit. Manager vẫn gửi email và password. Khi bỏ qua mã, Lecturer nhận GVXXXX, Manager nhận MGRXXXX. Mỗi vai trò có dãy riêng từ 0001 đến 9999, tiếp theo hậu tố số lớn nhất đã có (kể cả MGR003). Cấp mã trong transaction có khóa, hết dãy trả 409 DUPLICATE_CODE. Bấm ảnh hoặc tên ở góc phải để xem hồ sơ từ GET /auth/me.
 
-Response 201: user như login (không có token) và profile gồm `user_id`, `student_code`, `department_id`, `admission_year`. Với Lecturer, profile gồm `lecturer_code`, `department_id`; Manager gồm `manager_code`. Server sinh Users.id, trạng thái Active và password_hash. PATCH chỉ sửa trường được whitelist, không đổi role/id; profile phải khớp role. 409 DUPLICATE_EMAIL hoặc DUPLICATE_CODE nếu trùng.
+Response 201: user như login (không có token) và profile gồm `user_id`, `student_code`, `department_id`, `admission_year`. Với Lecturer, profile gồm `lecturer_code`, `department_id`; Manager gồm `manager_code`. Server sinh Users.id, trạng thái Active và password_hash. PATCH chỉ sửa các trường được phép, giữ nguyên role và id. Profile phải khớp role. Cả `PATCH /manager/users/{id}` và `PATCH /users/{id}` từ chối toàn bộ yêu cầu với `422 INVALID_INPUT` nếu có `profile.student_code` hoặc `profile.lecturer_code`, kể cả giá trị cũ hoặc null. Manager vẫn được sửa `profile.manager_code` của tài khoản Manager. 409 DUPLICATE_EMAIL hoặc DUPLICATE_CODE nếu trùng.
 
 ### 6.4 Contract: danh mục và lớp
 

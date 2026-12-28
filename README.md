@@ -12,6 +12,18 @@ The academic portal uses plain HTML, CSS, JavaScript and Bootstrap 5.3.3. FastAP
 - SQL Server database access via `pyodbc`
 - Health check endpoint
 
+## Manager bulk import
+
+Open Course catalog, Course offerings or Course classes and choose **Import file**. Download the CSV template for that screen. Fill it in and save as UTF-8 CSV (comma or semicolon) or Excel .xlsx. Use the first worksheet, plain values and text-formatted codes to keep leading zeros. Maximum 500 data rows and 2 MB per file. For large or unsupported workbooks, export the sheet as CSV.
+
+1. Create courses with the existing department name. Leave both weights blank for 50/50 or provide both as decimals totaling 1.00.
+2. Open offerings by course code, academic year and semester. The term must already exist.
+3. Create classes against open offerings using eligible lecturer codes. Use weekdays 1–7 starting Monday and inclusive HUST periods within one shift. For offerings and classes, blank status defaults to Open.
+
+Review the preview before confirming. The browser reads the file locally and sends one Manager POST per ready row. Server checks still apply. Successful rows stay saved if another row fails. Leaving the screen stops further submissions. Check the list before retrying and submit only missing rows.
+
+Run the import tests from the repository root with `node --test backend/tests/frontend/bulk-import.test.mjs` (Node 22.7+).
+
 ## Tech stack
 
 - Python 3.11+
@@ -103,7 +115,7 @@ Missing objects can cause HTTP 500 on registration, history, directory or teachi
 
 ### 2. Backend
 
-Create a `.env` in `backend/` based on `.env.example`:
+Copy the repository's `.env.example` to `.env` in the repository root:
 
 ```
 DB_SERVER=localhost\SQLEXPRESS
@@ -112,12 +124,19 @@ DB_DRIVER=ODBC Driver 18 for SQL Server
 DB_TRUST_SERVER_CERTIFICATE=yes
 DB_WINDOWS_AUTH=true
 
-SECRET_KEY=<change-me-in-production>
+SECRET_KEY=
 ALGORITHM=HS256
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 ```
 
-Install dependencies and run:
+For a local demo, an empty or missing key or the old example value generates a random key per process. Restarting the backend invalidates those sessions. For multiple workers or persistent sessions, run `python -c "import secrets; print(secrets.token_urlsafe(32))"` once and store the result as `SECRET_KEY` in the private environment shared by those workers. Keep it out of Git.
+
+#### Basic security checks
+
+- SQL Injection (slide deck 5, p. 10). Bind values with pyodbc placeholders such as `WHERE u.email = ?`. Choose column names and sort orders from fixed server-side lists.
+- SQL Server permissions (slide deck 11, pp. 29 and 36). Run [security_permissions.sql](database/tests/security_permissions.sql) as the backend login in the application database. Check that all three flags are zero. With Windows authentication, the backend uses the account running the process. Use a dedicated account with a custom role granting only the required reads, writes and procedure calls. Reserve administrative accounts for setup. The existing `cem_directory_reader` role covers only directory access.
+
+#### Install dependencies and run
 
 ```powershell
 cd backend
@@ -201,8 +220,7 @@ Example Student payload for `POST /api/v1/manager/users`
 
 ```json
 {
-  "email": "new@edu.vn",
-  "password": "Str0ng!Pass",
+  "personal_email": "new@example.org",
   "full_name": "New User",
   "role": "Student",
   "status": "Active",
@@ -210,7 +228,9 @@ Example Student payload for `POST /api/v1/manager/users`
 }
 ```
 
-Students default to Active, Undergraduate and the current admission year in Vietnam. Omit student_code to allocate SV followed by the year and a five-digit number. Lecturer and Manager codes are generated independently as `GVXXXX` and `MGRXXXX` when omitted. Numeric suffixes continue from existing codes, including legacy `MGR003`. Explicit codes remain supported. Click the header avatar to see your own profile.
+For Student and Lecturer creation, send `personal_email` as the one-time SMTP recipient. Omit `email`, `password` and profile codes. The server issues a login email and random password, then emails them after commit. The response contains the login email. Lecturers require `profile.department_id` for a department with a valid email. Students default to Active, Undergraduate and the current admission year in Vietnam.
+
+Student codes use SV followed by the year and five digits. Lecturer codes use `GVXXXX`. Both are read-only. Omit `profile.student_code` and `profile.lecturer_code` from PATCH or the entire request returns 422. Managers still provide `email` and `password` at creation and can edit `manager_code`. Omitted Manager codes use `MGRXXXX`, continuing from existing numeric suffixes including legacy `MGR003`. Click the header avatar to see your own profile.
 
 ### Courses
 
@@ -281,7 +301,7 @@ Class requests use `course_offering_id`, a lecturer name, an English weekday and
 | `DB_DRIVER` | `ODBC Driver 18 for SQL Server` | ODBC driver name |
 | `DB_TRUST_SERVER_CERTIFICATE` | `yes` | Trust server certificate |
 | `DB_WINDOWS_AUTH` | `true` | Use Windows integrated auth |
-| `SECRET_KEY` | `change-me-in-production` | JWT signing key |
+| `SECRET_KEY` | Random per process | JWT signing key |
 | `ALGORITHM` | `HS256` | JWT algorithm |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token TTL |
 
