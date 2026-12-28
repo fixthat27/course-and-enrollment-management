@@ -30,7 +30,10 @@
           <label for="email">Email</label>
           <input class="form-control" type="email" id="email" name="email" autocomplete="username" required>
           <label for="password">Password</label>
-          <input class="form-control" type="password" id="password" name="password" autocomplete="current-password" maxlength="128" required>
+          <div class="password-field">
+            <input class="form-control" type="password" id="password" name="password" autocomplete="current-password" maxlength="128" required>
+            <button type="button" id="show-password" aria-label="Show password" aria-controls="password" aria-pressed="false"></button>
+          </div>
           <p id="login-message" role="status"></p>
           <button type="submit" class="btn btn-primary submit-login">Sign in</button>
         </form>
