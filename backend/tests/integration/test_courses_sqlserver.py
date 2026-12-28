@@ -523,12 +523,21 @@ def test_future_terms_defaults_and_archives(db):
     path = MANAGER + "/terms"
     for year, semester in ((2025, 3), (2026, 1)):
         check_error(client.post(path, json=dict(academic_year=year, semester=semester)), 422, "VALIDATION_ERROR")
-    data = dict(academic_year=2026, semester=2, class_reg_start="2026-08-01T07:15:00+07:00",
-                class_reg_end="2026-08-01T07:45:00+07:00")
-    for bad in ("07:16:00", "07:15:01"):
+    data = dict(academic_year=2026, semester=2, course_reg_start="2026-07-31T21:07:00+07:00",
+                course_reg_end="2026-08-01T00:13:00+07:00", class_reg_start="2026-08-01T07:16:00+07:00",
+                class_reg_end="2026-08-01T07:43:00+07:00")
+    for bad in ("07:43:00", "07:15:01"):
         check_error(client.post(path, json={**data, "class_reg_start": f"2026-08-01T{bad}+07:00"}),
                     422, "VALIDATION_ERROR")
-    future = client.post(path, json=data).json()
+    response = client.post(path, json=data)
+    assert response.status_code == 201, response.text
+    future = response.json()
+    assert future["course_reg_start"] == "2026-07-31T14:07:00Z"
+    assert future["course_reg_end"] == "2026-07-31T17:13:00Z"
+    assert future["class_reg_start"] == "2026-08-01T00:16:00Z"
+    assert future["class_reg_end"] == "2026-08-01T00:43:00Z"
+    edited = client.patch(f"{path}/{future['id']}", json={"class_reg_end": "2026-08-01T07:47:00+07:00"})
+    assert edited.json()["class_reg_end"] == "2026-08-01T00:47:00Z"
     course = client.post(MANAGER + "/courses", json=dict(course_code="DEFAULT", title="Defaults",
                          department_id=1, credit=3)).json()
     assert course["status"] == "Active" and course["progress_weight"] == course["final_weight"] == 0.5
@@ -545,7 +554,7 @@ def test_future_terms_defaults_and_archives(db):
             assert offering["id"] in active
 
 
-def test_lecturer_overlap_and_periods(db):
+def test_lecturer_overlap_and_minute_precision(db):
     client = authorized_client()
     path = MANAGER + "/classes"
     assert client.post(MANAGER + "/courses/1/lecturers", json={"lecturer_id": 5}).status_code == 201
@@ -556,10 +565,14 @@ def test_lecturer_overlap_and_periods(db):
         return client.post(path, json={**data, "class_code": code, **changes})
 
     assert create("AM1").status_code == 201
-    check_error(create("INVALID", start_time="06:46"), 422, "VALIDATION_ERROR")
+    check_error(create("INVALID", start_time="07:30"), 422, "VALIDATION_ERROR")
     check_error(create("OVERLAP", end_time="08:15"), 409, "SCHEDULE_CONFLICT")
     check_error(create("SECONDS", end_time="07:30:01"), 422, "VALIDATION_ERROR")
-    check_error(create("CROSS", end_time="13:15"), 422, "VALIDATION_ERROR")
+    check_error(create("CLASH", start_time="06:46"), 409, "SCHEDULE_CONFLICT")
+    free = create("FREE", start_time="11:47", end_time="12:23")
+    assert free.status_code == 201, free.text
+    edited = client.patch(f"{path}/{free.json()['id']}", json={"end_time": "12:29"})
+    assert edited.json()["end_time"] == "12:29:00"
     assert create("PM", start_time="12:30", end_time="17:30").status_code == 201
     assert create("EVE", start_time="17:45", end_time="19:15").status_code == 201
     adjacent = create("AM2", start_time="07:30", end_time="08:15").json()
