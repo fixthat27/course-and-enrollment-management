@@ -1,5 +1,5 @@
 -- ==================================================
--- MẬT KHẨU MẶC ĐỊNH CHO TẤT CẢ TÀI KHOẢN LÀ: 123456
+-- Default password for demo accounts: 123456
 -- ==================================================
 
 --------------------------------------------------
@@ -8,11 +8,11 @@
 SET IDENTITY_INSERT dbo.Departments ON;
 
 INSERT INTO dbo.Departments (id, name, email) VALUES
-(1, N'Trường Công nghệ Thông tin và Truyền thông', 'soict@example.org'),
-(2, N'Trường Điện - Điện tử', 'seee@example.org'),
-(3, N'Khoa Toán - Tin', 'fami@example.org'),
-(4, N'Viện Vật lý Kỹ thuật', 'sep@example.org'),
-(5, N'Khoa Ngoại ngữ', NULL);
+(1, N'School of Information and Communication Technology', 'soict@example.org'),
+(2, N'School of Electrical and Electronic Engineering', 'seee@example.org'),
+(3, N'Department of Mathematics and Informatics', 'fami@example.org'),
+(4, N'Institute of Engineering Physics', 'sep@example.org'),
+(5, N'Department of Foreign Languages', NULL);
 
 SET IDENTITY_INSERT dbo.Departments OFF;
 GO
@@ -24,9 +24,9 @@ SET IDENTITY_INSERT dbo.Users ON;
 
 INSERT INTO dbo.Users (id, email, password_hash, full_name, dob, gender, role, status) VALUES
 -- Managers (IDs 1..3)
-(1, 'demo1@example.org', '$argon2id$v=19$m=65536,t=3,p=4$NNf+PddoWZ2dGxRWvDCVmQ$9fOrJCsy8w4BUYNrNSgThQjunTYpzrTS0QLP7xGA+VU', N'Demo 1', '1980-05-15', 'Male', 'Manager', 'Active'),
-(2, 'demo2@example.org', '$argon2id$v=19$m=65536,t=3,p=4$VtXfWm/pob0QA8EdKe4ifg$0mggNmguuuUB22t4e3wj84wdOS+ikI91dgrvN7BdLEk', N'Demo 2', '1985-08-20', 'Female', 'Manager', 'Active'),
-(3, 'demo3@example.org', '$argon2id$v=19$m=65536,t=3,p=4$GyX26Xbn4RYQB/jKO3UOvg$TpUe5L/S09ogNTzQJPg76zdntOh5Xa1V4idOYPdbJtc', N'Demo 3', '1988-11-02', 'Male', 'Manager', 'Active'),
+(1, 'demo1@example.org', '$argon2id$v=19$m=65536,t=3,p=4$NNf+PddoWZ2dGxRWvDCVmQ$9fOrJCsy8w4BUYNrNSgThQjunTYpzrTS0QLP7xGA+VU', N'Oliver Bennett', '1980-05-15', 'Male', 'Manager', 'Active'),
+(2, 'demo2@example.org', '$argon2id$v=19$m=65536,t=3,p=4$VtXfWm/pob0QA8EdKe4ifg$0mggNmguuuUB22t4e3wj84wdOS+ikI91dgrvN7BdLEk', N'Trần Hải Yến', '1985-08-20', 'Female', 'Manager', 'Active'),
+(3, 'demo3@example.org', '$argon2id$v=19$m=65536,t=3,p=4$GyX26Xbn4RYQB/jKO3UOvg$TpUe5L/S09ogNTzQJPg76zdntOh5Xa1V4idOYPdbJtc', N'Ethan Morris', '1988-11-02', 'Male', 'Manager', 'Active'),
 
 -- Lecturers (IDs 4..8)
 (4, 'demo4@example.org', '$argon2id$v=19$m=65536,t=3,p=4$Corqp5X5wz3BtO75of7+gw$KnhRzW2zflovdV/dyRsseL1Ibh6SOsgUZYuFp+KakqI', N'Nguyễn Đức Khang', '1978-03-12', 'Male', 'Lecturer', 'Active'),
@@ -144,28 +144,28 @@ GO
 SET IDENTITY_INSERT dbo.Courses ON;
 
 INSERT INTO dbo.Courses (id, course_code, title, description, credits, department_id, status, progress_weight, final_weight) VALUES
-(1, 'IT3011', N'Cơ sở dữ liệu', N'Kiến thức cơ bản về cơ sở dữ liệu quan hệ và SQL', 3, 1, 'Active', 0.40, 0.60),
-(2, 'IT3020', N'Cấu trúc dữ liệu và giải thuật', N'Các cấu trúc dữ liệu và thuật toán cơ bản', 4, 1, 'Active', 0.40, 0.60),
-(3, 'IT4030', N'Công nghệ phần mềm', N'Quy trình và phương pháp phát triển phần mềm', 3, 1, 'Active', 0.40, 0.60),
-(4, 'EE2010', N'Kỹ thuật điện đại cương', N'Các nguyên lý và mạch điện cơ bản', 3, 2, 'Active', 0.40, 0.60),
-(5, 'MI1111', N'Giải tích I', N'Phép tính vi tích phân một biến hàm số', 4, 3, 'Active', 0.40, 0.60);
+(1, 'IT3011', N'Database Systems', N'Relational database concepts and SQL', 3, 1, 'Active', 0.40, 0.60),
+(2, 'IT3020', N'Data Structures and Algorithms', N'Fundamental data structures and algorithms', 4, 1, 'Active', 0.40, 0.60),
+(3, 'IT4030', N'Software Engineering', N'Software development processes and methods', 3, 1, 'Active', 0.40, 0.60),
+(4, 'EE2010', N'Introduction to Electrical Engineering', N'Electrical principles and basic circuits', 3, 2, 'Active', 0.40, 0.60),
+(5, 'MI1111', N'Calculus I', N'Single-variable differential and integral calculus', 4, 3, 'Active', 0.40, 0.60);
 
 INSERT dbo.Courses (id, course_code, title, credits, department_id, status, progress_weight, final_weight) VALUES
-(6, 'LAB6', N'Thực hành đo lường điện', 3, 2, 'Active', 0.30, 0.70),
-(7, 'MI2030', N'Thực hành tính toán khoa học', 3, 3, 'Active', 0.30, 0.70),
-(8, 'PH2020', N'Thực hành quang học', 3, 4, 'Active', 0.30, 0.70),
-(9, 'FL2030', N'Thực hành viết tiếng Anh kỹ thuật', 3, 5, 'Active', 0.30, 0.70),
-(10, 'LAB10', N'Discrete Math', 3, 1, 'Active', 0.30, 0.70),
-(11, 'EE2020', N'Mạch điện tương tự', 3, 2, 'Active', 0.30, 0.70),
-(12, 'MI1124E', N'Calculus 2', 3, 3, 'Active', 0.30, 0.70),
-(13, 'PH1110E', N'Basic Physics', 3, 4, 'Active', 0.30, 0.70),
-(14, 'FL2010', N'Tiếng Anh học thuật', 3, 5, 'Active', 0.30, 0.70),
-(15, 'LAB15', N'Operating System', 3, 1, 'Active', 0.30, 0.70),
+(6, 'LAB6', N'Electrical Measurements Laboratory', 3, 2, 'Active', 0.30, 0.70),
+(7, 'MI2030', N'Scientific Computing Laboratory', 3, 3, 'Active', 0.30, 0.70),
+(8, 'PH2020', N'Optics Laboratory', 3, 4, 'Active', 0.30, 0.70),
+(9, 'FL2030', N'Technical English Writing Laboratory', 3, 5, 'Active', 0.30, 0.70),
+(10, 'LAB10', N'Discrete Mathematics', 3, 1, 'Active', 0.30, 0.70),
+(11, 'EE2020', N'Analog Circuits', 3, 2, 'Active', 0.30, 0.70),
+(12, 'MI1124E', N'Calculus II', 3, 3, 'Active', 0.30, 0.70),
+(13, 'PH1110E', N'Fundamentals of Physics', 3, 4, 'Active', 0.30, 0.70),
+(14, 'FL2010', N'Academic English', 3, 5, 'Active', 0.30, 0.70),
+(15, 'LAB15', N'Operating Systems', 3, 1, 'Active', 0.30, 0.70),
 (16, 'LAB16', N'Embedded Systems', 3, 2, 'Active', 0.30, 0.70),
-(17, 'MI1134E', N'Derivative equations and series', 3, 3, 'Active', 0.30, 0.70),
-(18, 'PH2030', N'Vật lý bán dẫn', 3, 4, 'Active', 0.30, 0.70),
-(19, 'FL2020', N'Biên dịch văn bản kỹ thuật', 3, 5, 'Active', 0.30, 0.70),
-(20, 'LAB20', N'Object-oriented Programming', 3, 1, 'Inactive', 0.30, 0.70);
+(17, 'MI1134E', N'Differential Equations and Series', 3, 3, 'Active', 0.30, 0.70),
+(18, 'PH2030', N'Semiconductor Physics', 3, 4, 'Active', 0.30, 0.70),
+(19, 'FL2020', N'Technical Translation', 3, 5, 'Active', 0.30, 0.70),
+(20, 'LAB20', N'Object-Oriented Programming', 3, 1, 'Inactive', 0.30, 0.70);
 
 SET IDENTITY_INSERT dbo.Courses OFF;
 GO
@@ -319,5 +319,118 @@ JOIN (VALUES (0,9.5,'A+'),(1,8.5,'A'),(2,8.0,'B+'),(3,7.0,'B'),(4,6.5,'C+'),
              (5,5.5,'C'),(6,5.0,'D+'),(7,4.0,'D'),(8,0.0,'F')) g(n,score,letter)
     ON g.n = (r.student_id + r.class_id) % 9
 WHERE r.id >= 100;
+SET IDENTITY_INSERT dbo.StudentEnrollments OFF;
+GO
+
+-- Extended demo cohort. A shared key links one department, course, section and
+-- registration path. Keep the original demo IDs and registration scenarios intact.
+DECLARE @sample TABLE (
+    n INT PRIMARY KEY, subject VARCHAR(60), campus VARCHAR(30), module VARCHAR(60)
+);
+INSERT @sample (n, subject, campus, module)
+SELECT (site.id - 1) * 20 + field.id, field.subject, site.campus, site.module
+FROM (VALUES
+    (1,'Robotics'), (2,'Aerospace Engineering'), (3,'Applied Statistics'),
+    (4,'Computer Vision'), (5,'Industrial Design'), (6,'Renewable Energy'),
+    (7,'Supply Chain Management'), (8,'Environmental Science'), (9,'Urban Planning'),
+    (10,'Materials Science'), (11,'Digital Media'), (12,'Biomedical Engineering'),
+    (13,'Architecture'), (14,'Marine Science'), (15,'Transportation Engineering'),
+    (16,'Public Policy'), (17,'Economics'), (18,'Applied Linguistics'),
+    (19,'Food Science'), (20,'Mechanical Engineering')
+) field(id, subject)
+CROSS JOIN (VALUES
+    (1,'North','Introduction to'), (2,'South','Foundations of'), (3,'East','Methods in'),
+    (4,'West','Research Topics in'), (5,'Central','Case Studies in'),
+    (6,'Lakeview','Current Issues in'), (7,'Riverside','Advanced Topics in'),
+    (8,'Hillcrest','Ethics in'), (9,'Brookfield','Project Management in'),
+    (10,'Greenwood','Innovation in'), (11,'Oakridge','Modeling in'),
+    (12,'Harbor','Applications of'), (13,'Meadow','Sustainability in'),
+    (14,'Pinewood','Research Design in'), (15,'Summit','Capstone Seminar in')
+) site(id, campus, module);
+
+SET IDENTITY_INSERT dbo.Departments ON;
+INSERT dbo.Departments (id, name, email)
+SELECT 1000+n, CONCAT('Department of ',subject,' - ',campus,' Campus'), CONCAT('dept',n,'@example.org')
+FROM @sample;
+SET IDENTITY_INSERT dbo.Departments OFF;
+
+-- Fifteen given names per language and ten family names per role.
+SET IDENTITY_INSERT dbo.Users ON;
+INSERT dbo.Users (id, email, password_hash, full_name, role)
+SELECT r.base_id+s.n, CONCAT('demo',r.base_id+s.n,'@example.org'), u.password_hash,
+       CASE WHEN s.n % 2 = 1 THEN CONCAT(
+           CHOOSE(k.given_id,'Amelia','James','Grace','Henry','Eleanor','Thomas','Isla',
+                  'Daniel','Clara','Lucas','Emily','Arthur','Alice','Noah','Sophie'), ' ',
+           CHOOSE(k.family_id,'Parker','Morgan','Walker','Bennett','Turner','Campbell','Scott',
+                  'Mitchell','Wilson','Reed','Ellis','Carter','Hayes','Collins','Murphy','Bell',
+                  'Cooper','Foster','Taylor','Brooks','Hughes','Baker','Ward','Adams','Clarke',
+                  'Evans','Watson','Hall','Lewis','Wood'))
+       ELSE CONCAT(
+           CHOOSE(k.family_id,N'Nguyễn',N'Trần',N'Lê',N'Phạm',N'Hoàng',N'Vũ',N'Đặng',N'Bùi',
+                  N'Đỗ',N'Võ',N'Ngô',N'Dương',N'Đinh',N'Trịnh',N'Phan',N'Lý',N'Hồ',N'Mai',
+                  N'Tạ',N'Cao',N'Lương',N'Tô',N'Quách',N'Đào',N'Huỳnh',N'Đoàn',N'Tống',
+                  N'Lâm',N'Trương',N'Hà'), N' ',
+           CHOOSE(k.given_id,N'Minh Khôi',N'Bảo Châu',N'Quang Hưng',N'Ngọc Ánh',N'Tuấn Anh',
+                  N'Khánh Ngân',N'Đức Dũng',N'Thanh Thủy',N'Gia Bảo',N'Phương Thảo',N'Hữu Phúc',
+                  N'Nhật Hạ',N'Anh Tuấn',N'Thùy Linh',N'Đình Phong')) END, r.role
+FROM @sample s
+CROSS JOIN (VALUES (1000,'Manager',0),(2000,'Lecturer',10),(3000,'Student',20)) r(base_id,role,first_family)
+CROSS APPLY (VALUES ((s.n-1)/2 % 15 + 1, r.first_family + (s.n-1)/30 + 1)) k(given_id,family_id)
+JOIN dbo.Users u ON u.id = 9;
+SET IDENTITY_INSERT dbo.Users OFF;
+
+INSERT dbo.Managers (id, manager_code)
+SELECT 1000+n, CONCAT('MGR',RIGHT(CONCAT('000',n+3),4)) FROM @sample;
+INSERT dbo.Lecturers (id, lecturer_code, department_id)
+SELECT 2000+n, CONCAT('GV',4001+n), 1000+n FROM @sample;
+INSERT dbo.Students (id, student_code, department_id, admission_year)
+SELECT 3000+n, CONCAT('SV2023',RIGHT(CONCAT('0000',n),5)), 1000+n, 2023 FROM @sample;
+
+-- All three semesters of 1930–2024. Reserve future years for Manager workflows.
+INSERT dbo.Terms (academic_year, semester, is_current)
+SELECT 1930+(n-1)/3, (n-1)%3+1, 0 FROM @sample WHERE n <= 285;
+
+SET IDENTITY_INSERT dbo.Courses ON;
+INSERT dbo.Courses (id, course_code, title, credits, department_id, status, progress_weight, final_weight)
+SELECT 1000+n, CONCAT('AC',1000+n), CONCAT(module,' ',subject), 2+n%3, 1000+n, 'Active', 0.40, 0.60
+FROM @sample;
+SET IDENTITY_INSERT dbo.Courses OFF;
+
+INSERT dbo.LecturersCourseParticipations (lecturer_id, course_id)
+SELECT 2000+n, 1000+n FROM @sample;
+
+-- Half the sections are open this term. The others have completed grades in 2025-2.
+SET IDENTITY_INSERT dbo.CourseOfferings ON;
+INSERT dbo.CourseOfferings (id, course_id, term_id, status)
+SELECT 1000+n, 1000+n, IIF(n<=150,1,2), IIF(n<=150,'Open','Closed') FROM @sample;
+SET IDENTITY_INSERT dbo.CourseOfferings OFF;
+
+SET IDENTITY_INSERT dbo.CourseClasses ON;
+INSERT dbo.CourseClasses (id, offering_id, class_code, lecturer_id, room, day_of_week, start_time, end_time, capacity, status)
+SELECT o.id, o.id, CONCAT(c.course_code,'-01'), 2000+n, CONCAT('E',(n-1)/20+1,'-',101+(n-1)%20),
+       (n-1)%6+1, IIF(n%2=0,'08:00','13:00'), IIF(n%2=0,'10:00','15:00'), 25+5*(n%8), o.status
+FROM @sample s JOIN dbo.CourseOfferings o ON o.id=1000+s.n JOIN dbo.Courses c ON c.id=o.course_id;
+SET IDENTITY_INSERT dbo.CourseClasses OFF;
+
+SET IDENTITY_INSERT dbo.StudentCourseRequests ON;
+INSERT dbo.StudentCourseRequests (id, student_id, offering_id, status, selected_at, locked_at)
+SELECT 1000+n, 3000+n, 1000+n, 'Locked', DATEADD(minute,n,dates.start_at), DATEADD(day,1,dates.start_at)
+FROM @sample
+CROSS APPLY (VALUES (CONVERT(datetime2,IIF(n<=150,'20260801','20250201')))) dates(start_at);
+SET IDENTITY_INSERT dbo.StudentCourseRequests OFF;
+
+SET IDENTITY_INSERT dbo.StudentClassRequests ON;
+INSERT dbo.StudentClassRequests (id, course_request_id, student_id, class_id, status, selected_at, locked_at)
+SELECT r.id, r.id, r.student_id, r.offering_id, 'Locked', DATEADD(day,1,r.locked_at), DATEADD(day,2,r.locked_at)
+FROM @sample s JOIN dbo.StudentCourseRequests r ON r.id=1000+s.n;
+SET IDENTITY_INSERT dbo.StudentClassRequests OFF;
+
+SET IDENTITY_INSERT dbo.StudentEnrollments ON;
+INSERT dbo.StudentEnrollments (id, course_request_id, class_request_id, status, progress_score, final_score, letter_grade)
+SELECT 1000+n, 1000+n, 1000+n, IIF(n<=150,'Verified','Completed'), g.score, g.score, g.letter
+FROM @sample s
+LEFT JOIN (VALUES (0,9.5,'A+'),(1,8.5,'A'),(2,8.0,'B+'),(3,7.0,'B'),(4,6.5,'C+'),
+                  (5,5.5,'C'),(6,5.0,'D+'),(7,4.0,'D'),(8,0.0,'F')) g(idx,score,letter)
+    ON s.n>150 AND g.idx=s.n%9;
 SET IDENTITY_INSERT dbo.StudentEnrollments OFF;
 GO

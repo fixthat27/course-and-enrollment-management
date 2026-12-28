@@ -67,7 +67,7 @@ def test_history_filters_and_retains_closed_catalog(term):
     assert get(23, "/history", course_code=code.lower(), letter_grade="F", term="20252", term_id=2)["total"] == 1
     assert get(23, "/history", letter_grade="A+")["total"] == 1
     assert get(23, "/history", final_score="8.5", letter_grade="A+")["total"] == 0
-    assert get(23, "/history", course_title="thực hành")["total"] == 4
+    assert get(23, "/history", course_title="laboratory")["total"] == 4
     for literal in ("%", "_", "["):
         assert get(23, "/history", course_title=literal)["total"] == 0
     # Student 16 also has records from semester 3 and the seed's first term.
