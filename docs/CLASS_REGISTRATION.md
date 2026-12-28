@@ -4,9 +4,9 @@ Phạm vi FR-08, FR-09, BR-12–17, Q04 và Q10 của đặc tả 1.2. FastAPI t
 
 ## Kiểm tra qua UI
 
-1. Đăng nhập demo45@example.org. Chọn IT3011 và IT3020 trong **Course offerings**. **Course requests** chỉ xem và bỏ lựa chọn. Đợi hết hạn đăng ký học phần và trạng thái Locked.
-2. Trong **Class requests**, chọn học phần Locked ở sidebar (hoặc ô **Course** trên điện thoại) để so sánh các lớp. Chọn **Select** cho lớp Open còn chỗ. demo18@example.org đã có lựa chọn nháp. IT3011-02 trống, IT3011-03 còn một chỗ, IT3011-04 đầy trên seed ban đầu.
-3. Chọn IT3011-01 (07:00–09:30). IT3020-02 (08:00–09:30) bị chặn, IT3020-03 (09:30–11:00) hợp lệ. Đổi lớp bằng **Switch** sẽ cập nhật thời điểm ưu tiên. **Remove** bỏ lựa chọn.
+1. Với [seed HUST](HUST_SEED.md), đăng nhập annd.student2600001@example.com để chọn học phần mới. Đợi hết hạn đăng ký học phần để hệ thống chốt.
+2. Để thử ngay, đăng nhập anhdm.student2500001@example.com. Trong **Class requests**, hai nháp IT3011 (261001) và IT3020 (261056) nối tiếp nhau lúc 07:30.
+3. Đổi IT3020 sang 261002 để thử lỗi trùng lịch với 261001. Giữ 261056 để thử lịch hợp lệ. Lớp 261055 đã đầy. Lớp 261003 còn một chỗ và có hai nháp của sinh viên khác.
 4. Đến hạn lớp, hệ thống xét theo selected_at rồi id tăng dần. Chỉ Locked có enrollment, hết chỗ giữ Selected. Lịch sử theo is_current=0.
 5. Backend đăng ký đã kiểm tra cửa sổ và giới hạn 25 tín chỉ. [Bàn giao chức năng và DTO](INTEGRATION_HANDOFF.md) mô tả các điểm cần tích hợp trước khi mở đăng ký thật.
 
@@ -34,7 +34,7 @@ Chạy trong thư mục `backend` với các dependency trong `requirements.txt`
 python -m pytest -q tests/unit
 ```
 
-Bộ integration cần SQL Server cục bộ, driver ODBC và database test riêng tên `CEM_Registration_Test` đã có schema và seed từ toàn bộ script 02–10 theo thứ tự trong [README](../README.md), gồm cả file của Khánh và Thịnh. Bỏ qua 01 để giữ đúng database test. Dùng cấu hình kết nối test của dự án. Các test tạo term riêng, dùng Student 9 và 10, ghi dữ liệu thật và giữ lại dữ liệu để hai connection độc lập nhìn thấy các transaction đã commit. Không dùng database chung. Bộ test không tự tạo hoặc xóa database. Fixture new_term chuyển cờ kỳ hiện tại sang kỳ test mới và mở hai cửa sổ. Không chạy server tự chốt trên DB này trong lúc test.
+Bộ integration cần SQL Server cục bộ, driver ODBC và database test riêng tên `CEM_Registration_Test` đã có schema và seed từ toàn bộ script 02–10 theo thứ tự trong [README](../README.md), gồm cả file của Khánh và Thịnh. Bỏ qua 01 để giữ đúng database test. Thay 05_data.sql bằng [catalog_fixture.sql](../backend/tests/integration/catalog_fixture.sql) vì các test này dùng mã LAB6 và số tín chỉ cố định của bộ dữ liệu cũ. Dùng cấu hình kết nối test của dự án. Các test tạo term riêng, dùng Student 9 và 10, ghi dữ liệu thật và giữ lại dữ liệu để hai connection độc lập nhìn thấy các transaction đã commit. Không dùng database chung. Bộ test không tự tạo hoặc xóa database. Fixture new_term chuyển cờ kỳ hiện tại sang kỳ test mới và mở hai cửa sổ. Không chạy server tự chốt trên DB này trong lúc test.
 
 ```sh
 DB_SERVER=localhost DB_NAME=CEM_Registration_Test REGISTRATION_SQL_TESTS=1 python -m pytest -q tests/integration/test_registration_sqlserver.py tests/integration/test_course_requests_sqlserver.py tests/integration/test_student_records_sqlserver.py tests/integration/test_class_code_search_sqlserver.py tests/integration/test_lecturer_sqlserver.py

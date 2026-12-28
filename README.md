@@ -103,7 +103,7 @@ The [backend skill](docs/skills/course-enrollment-audit/SKILL.md) describes laye
 
 ### 1. Database
 
-For a new isolated demo only, first verify that `CourseEnrollmentManagement` does not exist. Script 01 can select an existing database. Never run the seed against a populated database. For a fresh local database, run the following in one SQLCMD session from the repository root. Enable quoted identifiers with the `-I` flag for filtered indexes. The first script selects the database for the remaining scripts.
+For a new isolated demo only, first verify that `CourseEnrollmentManagement` does not exist. Script 01 can select an existing database. Never run the seed against a populated database. For a fresh local database, run the following in one SQLCMD session from the repository root. Use `sqlcmd -I -b -f 65001` for quoted identifiers, stop-on-error and UTF-8 input. The first script selects the database for the remaining scripts.
 
 ```sql
 :r database/script/01_database.sql
@@ -124,7 +124,7 @@ For a new isolated demo only, first verify that `CourseEnrollmentManagement` doe
 GO
 ```
 
-For SQL Server 2017+ use compatibility level 110 or higher for the analytics views. Use synthetic demo accounts only on an isolated database. The seed creates 305 departments, 946 users (303 managers, 306 lecturers and 337 students), 288 terms, 320 courses, 340 offerings, 346 classes and 427 enrollments. The 285 extra historical terms cover 1930–2024 and have no registration windows. Each of the 300 new sections has one lecturer and one student. Sample names mix English and Vietnamese, and catalog entries are in English. It opens two real UTC windows relative to the time the script runs. A Manager can change the dates in **Terms**.
+For SQL Server 2017+ use compatibility level 110 or higher for the analytics views. Use synthetic demo accounts only on an isolated database. The [HUST demo seed](docs/HUST_SEED.md) loads 2,313 users, 105 courses and 46,990 enrollments across six terms. Allow time for the explicit inserts. Run `database/tests/hust_seed.sql` in the same database before using the portal. Both registration windows open relative to the UTC seed time. A Manager can change them in **Terms**.
 
 #### Existing local database
 
@@ -203,9 +203,9 @@ Start Uvicorn and open the [academic portal](http://localhost:8000/ui/). FastAPI
 
 Use the demo password documented at the top of the seed script. These addresses belong to the new seed only.
 
-- **Manager** — demo1@example.org. Edit Terms to switch the current period or set course and class windows in UTC+7. Leave both boundaries blank to close a phase. New terms must follow the current term. Both windows accept dates and times to the minute. Registration closes at the exact end time, including when it falls on the same day. In Course catalog, use Lecturers to manage participation. Assign changes the existing class through PUT. Old records separates non-active accounts, inactive courses, unavailable offerings/classes and past terms from current and future records. Reports provides demand, capacity, enrollment, workload, score distributions and rankings.
-- **Student** — demo45@example.org starts with no requests. Select in Course offerings and review or remove in Course requests. After automatic course confirmation, open Class requests to [select, switch or remove a class](docs/CLASS_REGISTRATION.md). IT3020-02 overlaps IT3011-01. IT3020-03 starts when IT3011-01 ends. demo18@example.org has a class draft in IT3011. demo16@example.org has prior-term grades for testing the history contract. Use lowercase email addresses.
-- **Lecturer** — demo4@example.org. In Classes or Old records, select an assigned class on the left to see its roster. Save each student's scores before choosing Complete. Completed grades are read-only. See the assignment and grade endpoints in the [integration handoff](docs/INTEGRATION_HANDOFF.md).
+- **Manager** — ducnm.manager00001@example.com. Edit Terms to switch the current period or set course and class windows in UTC+7. Leave both boundaries blank to close a phase. New terms must follow the current term. Both windows accept dates and times to the minute. Registration closes at the exact end time, including when it falls on the same day. In Course catalog, use Lecturers to manage participation. Assign changes the existing class through PUT. Old records separates non-active accounts, inactive courses, unavailable offerings/classes and past terms from current and future records. Reports provides demand, capacity, enrollment, workload, score distributions and rankings.
+- **Student** — annd.student2600001@example.com starts with no requests. Use anhdm.student2500001@example.com to [switch classes and test schedule conflicts](docs/CLASS_REGISTRATION.md) or minhlh.student2400001@example.com for a failed course followed by a successful retake.
+- **Lecturer** — minhdd.lecturer.soict00001@example.com. In Classes or Old records, select an assigned class on the left to see its roster. Save each student's scores before choosing Complete. Completed grades are read-only. See the assignment and grade endpoints in the [integration handoff](docs/INTEGRATION_HANDOFF.md).
 
 ### Current API coverage
 
@@ -219,7 +219,7 @@ GET /api/v1/manager/reports/{report} requires a Manager token and term_id. All r
 
 ### Tests
 
-From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, applies scripts 02–09, in a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
+From `backend/`, run `.\.venv\Scripts\python -m pytest tests/unit -q` for unit tests. To include the SQL Server integration tests, run the following in a separate PowerShell session from `backend/`. Prepare an empty, dedicated local SQL Server database named `CEM_Courses_Test`. The Courses fixture checks the database name and emptiness, uses the small [regression fixture](backend/tests/integration/catalog_fixture.sql) in place of the demo seed inside a transaction, and rolls back after each case. Run the [registration suite](docs/CLASS_REGISTRATION.md) separately on its own test database.
 
 ```powershell
 $env:DB_SERVER = '.\SQLEXPRESS'

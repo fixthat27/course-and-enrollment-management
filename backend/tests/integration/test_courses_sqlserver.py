@@ -63,11 +63,13 @@ def db(monkeypatch, request):
             yield connection
             return
         for name in (
-            "02_tables.sql", "03_constraints.sql", "04_indexes.sql", "05_data.sql",
+            "02_tables.sql", "03_constraints.sql", "04_indexes.sql", "catalog_fixture.sql",
             "06_functions.sql", "07_views.sql",
             "08_procedures_triggers.sql", "09_reports_analytics.sql",
         ):
-            for batch in re.split(r"(?im)^GO\s*$", (SCRIPTS / name).read_text(encoding="utf-8-sig")):
+            # These regression cases rely on specific IDs, empty classes and legacy titles.
+            path = Path(__file__).with_name(name) if name == "catalog_fixture.sql" else SCRIPTS / name
+            for batch in re.split(r"(?im)^GO\s*$", path.read_text(encoding="utf-8-sig")):
                 if batch.strip():
                     cursor.execute(batch)
                     while cursor.nextset():
