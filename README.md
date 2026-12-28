@@ -1,4 +1,25 @@
-# Course & Enrollment Management
+# University Course & Enrollment Management
+
+**SOICT · Semester 20261 · Class 171192 · Team 5**
+
+Instructor Nguyễn Hồng Phương
+
+| Team member | Student ID | Responsibility |
+|---|---|---|
+| Nguyễn Duy Tân | 202417194 | Team leader, schema, catalog, reports and portal |
+| Phùng Đức Thịnh | 202417200 | Identity, account management and access control |
+| Nguyễn Minh Trí | 202417206 | Course registration, schedule and academic history |
+| Nguyễn Nam Khánh | 202417136 | Class registration, enrollment and grading |
+
+[Presentation](presentation/final/Course-Enrollment.pptx) · [PDF backup](presentation/final/Course-Enrollment.pdf)
+
+[ERD overview](presentation/final/overview.svg) · [Full ERD](presentation/final/erd.svg) · [Relational schema](presentation/final/schema.md) · [Demo checklist](presentation/final/demo.md) · [SRS 1.2](docs/Course_Enrollment_Management_1.2.md) · [Integration handoff](docs/INTEGRATION_HANDOFF.md)
+
+The [offline demo checklist](presentation/final/demo.md) and its test results refer to the archived build at `9e70511`. Follow the setup instructions below for the current branch.
+
+## Overview
+
+A student may want a course before knowing which class fits their timetable. Counting every tentative choice as a seat would distort capacity reports. This academic portal keeps course demand, class choices and confirmed enrollments separate, so staff can trace a grade back to the student, class and term.
 
 FastAPI backend for managing courses and user enrollment with SQL Server persistence.
 
