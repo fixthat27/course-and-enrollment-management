@@ -34,7 +34,7 @@ export function historyView(root, signal) {
     form.elements.q.focus();
   }));
   root.append(form, results);
-  let rows = [], revision = 0;
+  let rows = [], revision = 0, state = "loading";
   const toggled = new Map(); // Terms the student opened or closed while browsing without filters.
 
   const applied = () => advanced.map(([key, label]) => [form.elements[key], label])
@@ -49,6 +49,8 @@ export function historyView(root, signal) {
 
   function draw() {
     describe();
+    // Filters can change while loading or after a failure. Keep the status and retry action visible.
+    if (state !== "ready") return;
     const filters = applied();
     if (filters.some(([input]) => !input.validity.valid)) {
       results.replaceChildren(notice("Scores go from 0 to 10, with up to two decimal places.", true));
@@ -91,6 +93,7 @@ export function historyView(root, signal) {
 
   async function load() {
     const version = ++revision;
+    state = "loading";
     results.replaceChildren(notice("Loading previous terms…"));
     try {
       const loaded = await choices("/student/history", signal, { sort: form.elements.sort.value });
@@ -101,14 +104,19 @@ export function historyView(root, signal) {
       const names = new Map(rows.map(row => [row.term_id, termLabel(row)]));
       select.replaceChildren(new Option("All terms", ""), ...[...names].map(([id, name]) => new Option(name, id)));
       select.value = names.has(Number(chosen)) ? chosen : "";
+      state = "ready";
       draw();
     } catch (error) {
-      if (!signal.aborted && version === revision) results.replaceChildren(notice(error.message, true), button("Try again", load));
+      if (signal.aborted || version !== revision) return;
+      state = "error";
+      results.replaceChildren(notice(error.message, true), button("Try again", load));
     }
   }
   form.addEventListener("submit", event => event.preventDefault());
   form.addEventListener("input", event => { if (event.target.name !== "sort") draw(); });
-  form.elements.sort.addEventListener("change", load);
+  form.elements.sort.addEventListener("change", () => {
+    if (state !== "error") load();
+  });
   describe();
   load();
 }
