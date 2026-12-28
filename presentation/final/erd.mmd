@@ -1,0 +1,122 @@
+erDiagram
+    direction TB
+    Departments {
+        int id PK
+        nvarchar name UK
+        varchar email  "nullable"
+    }
+    Users {
+        int id PK
+        varchar email UK
+        varchar password_hash
+        nvarchar full_name
+        date dob  "nullable"
+        varchar gender  "nullable"
+        varchar role
+        varchar status
+    }
+    Managers {
+        int id PK, FK
+        varchar manager_code UK
+    }
+    Users ||--o| Managers : "id"
+    Lecturers {
+        int id PK, FK
+        varchar lecturer_code UK
+        int department_id FK "nullable"
+    }
+    Users ||--o| Lecturers : "id"
+    Departments |o..o{ Lecturers : "department_id"
+    Students {
+        int id PK, FK
+        varchar student_code UK
+        int department_id FK "nullable"
+        int admission_year  "nullable"
+        varchar status
+    }
+    Users ||--o| Students : "id"
+    Departments |o..o{ Students : "department_id"
+    Terms {
+        int id PK
+        int academic_year
+        int semester
+        bit is_current
+        datetime2 course_reg_start  "nullable"
+        datetime2 course_reg_end  "nullable"
+        datetime2 class_reg_start  "nullable"
+        datetime2 class_reg_end  "nullable"
+    }
+    Courses {
+        int id PK
+        varchar course_code UK
+        nvarchar title
+        nvarchar description  "nullable"
+        int credits
+        decimal progress_weight
+        decimal final_weight
+        int department_id FK
+        varchar status
+    }
+    Departments ||..o{ Courses : "department_id"
+    CourseOfferings {
+        int id PK
+        int course_id FK
+        int term_id FK
+        varchar status
+    }
+    Courses ||..o{ CourseOfferings : "course_id"
+    Terms ||..o{ CourseOfferings : "term_id"
+    CourseClasses {
+        int id PK
+        int offering_id FK
+        varchar class_code UK
+        int lecturer_id FK
+        varchar room
+        int day_of_week
+        time start_time
+        time end_time
+        int capacity
+        varchar status
+    }
+    CourseOfferings ||..o{ CourseClasses : "offering_id"
+    Lecturers ||..o{ CourseClasses : "lecturer_id"
+    LecturersCourseParticipations {
+        int id PK
+        int lecturer_id FK
+        int course_id FK
+    }
+    Lecturers ||..o{ LecturersCourseParticipations : "lecturer_id"
+    Courses ||..o{ LecturersCourseParticipations : "course_id"
+    StudentCourseRequests {
+        int id PK
+        int student_id FK
+        int offering_id FK
+        varchar status
+        datetime2 selected_at
+        datetime2 locked_at  "nullable"
+    }
+    Students ||..o{ StudentCourseRequests : "student_id"
+    CourseOfferings ||..o{ StudentCourseRequests : "offering_id"
+    StudentClassRequests {
+        int id PK
+        int course_request_id FK
+        int student_id FK
+        int class_id FK
+        varchar status
+        datetime2 selected_at
+        datetime2 locked_at  "nullable"
+    }
+    StudentCourseRequests ||..o{ StudentClassRequests : "course_request_id"
+    Students ||..o{ StudentClassRequests : "student_id"
+    CourseClasses ||..o{ StudentClassRequests : "class_id"
+    StudentEnrollments {
+        int id PK
+        int course_request_id FK
+        int class_request_id FK
+        varchar status
+        decimal progress_score  "nullable"
+        decimal final_score  "nullable"
+        varchar letter_grade  "nullable"
+    }
+    StudentCourseRequests ||..o{ StudentEnrollments : "course_request_id"
+    StudentClassRequests ||..o{ StudentEnrollments : "class_request_id"

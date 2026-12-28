@@ -1,0 +1,29 @@
+erDiagram
+    direction LR
+    CourseOfferings {
+        int id PK
+    }
+    CourseClasses {
+        int id PK
+        int offering_id FK
+    }
+    CourseOfferings ||..o{ CourseClasses : "offering_id"
+    StudentCourseRequests {
+        int id PK
+        int offering_id FK
+    }
+    CourseOfferings ||..o{ StudentCourseRequests : "offering_id"
+    StudentClassRequests {
+        int id PK
+        int course_request_id FK
+        int class_id FK
+    }
+    StudentCourseRequests ||..o{ StudentClassRequests : "course_request_id"
+    CourseClasses ||..o{ StudentClassRequests : "class_id"
+    StudentEnrollments {
+        int id PK
+        int course_request_id FK
+        int class_request_id FK
+    }
+    StudentCourseRequests ||..o{ StudentEnrollments : "course_request_id"
+    StudentClassRequests ||..o{ StudentEnrollments : "class_request_id"
