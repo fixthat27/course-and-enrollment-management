@@ -48,9 +48,9 @@ function match(rows, predicate, label) {
   return found[0];
 }
 
-export async function payload(key, data, lookup) {
-  const { course_code, title, department, credit, progress_weight, final_weight, description,
-    academic_year, semester, class_code, lecturer_code, room, capacity, day_of_week, first_period, last_period } = data;
+export function rowValues(key, data) {
+  const { course_code, title, credit, progress_weight, final_weight, description,
+    class_code, room, capacity, day_of_week, first_period, last_period } = data;
   if (key === "catalog") {
     const body = { course_code, title, credit: integer(credit, 5, "Credits"), description: description || null };
     if (progress_weight || final_weight) {
@@ -61,28 +61,36 @@ export async function payload(key, data, lookup) {
       body.progress_weight = +progress_weight;
       body.final_weight = +final_weight;
     }
-    body.department_id = match(await lookup("/departments"), d => same(d.name, department), department).id;
     return body;
   }
   const status = data.status || "Open";
   if (!["Open", "Closed"].includes(status)) throw new RowError("Status must be Open or Closed.");
-  const term = t => String(t.academic_year) === academic_year && String(t.semester) === semester;
-  const course = c => same(c.course_code, course_code);
-  if (key === "offerings") {
-    const courses = await lookup("/manager/courses", { inactive_only: false });
-    const terms = await lookup("/terms", { archive: false });
-    return { course_id: match(courses, c => course(c) && c.status === "Active", "active course").id,
-      term_id: match(terms, term, "available term").id, status };
-  }
+  if (key === "offerings") return { status };
   const first = periods[integer(first_period, periods.length, "First period") - 1];
   const last = periods[integer(last_period, periods.length, "Last period") - 1];
   const times = periodTimes(first, last);
   if (!times) throw new RowError("Choose consecutive periods within one shift, in order.");
-  const offerings = await lookup("/manager/offerings", { archive: false });
-  const offering = match(offerings, o => course(o) && term(o), "open offering");
-  const people = await lookup("/manager/courses/" + offering.course_id + "/lecturers");
-  const lecturer = match(people, p => p.eligible && same(p.lecturer_code, lecturer_code), "eligible lecturer");
-  return { offering_id: offering.id, lecturer_id: lecturer.lecturer_id, class_code, room, status,
-    capacity: integer(capacity, 800, "Capacity"), day_of_week: integer(day_of_week, 7, "Weekday"),
-    ...times };
+  return { class_code, room, status, capacity: integer(capacity, 800, "Capacity"),
+    day_of_week: integer(day_of_week, 7, "Weekday"), ...times };
+}
+
+export function departmentId(rows, name) {
+  return match(rows, d => same(d.name, name), name).id;
+}
+
+const inTerm = (row, data) => String(row.academic_year) === data.academic_year && String(row.semester) === data.semester;
+
+export function offeringIds(courses, terms, data) {
+  return {
+    course_id: match(courses, c => same(c.course_code, data.course_code) && c.status === "Active", "active course").id,
+    term_id: match(terms, t => inTerm(t, data), "available term").id,
+  };
+}
+
+export function findOffering(rows, data) {
+  return match(rows, o => same(o.course_code, data.course_code) && inTerm(o, data), "open offering");
+}
+
+export function lecturerId(rows, code) {
+  return match(rows, p => p.eligible && same(p.lecturer_code, code), "eligible lecturer").lecturer_id;
 }

@@ -1,4 +1,4 @@
-import { api, choices } from "../shared/api.js";
+import { teachingApi } from "./teaching-api.js";
 import { teachingLayout, assignmentButton, rosterPanel, gradeRow } from "./teaching-view.js";
 import { button, notice, submitOnce } from "../shared/ui.js";
 
@@ -13,10 +13,7 @@ export function lecturerView(root, signal, current) {
     return !detail.querySelector("[data-dirty]") || confirm("Discard unsaved grades for this class?");
   }
 
-  const grades = {
-    save: (id, body) => api("/lecturer/enrollments/" + id + "/grade", { signal, method: "PATCH", body }),
-    complete: id => api("/lecturer/enrollments/" + id + "/complete", { signal, method: "POST" }),
-  };
+  const remote = teachingApi(signal);
 
   async function showRoster(row, item) {
     if (item !== selected && !canLeave()) return;
@@ -26,9 +23,9 @@ export function lecturerView(root, signal, current) {
     const version = ++revision;
     const roster = rosterPanel(detail, row);
     try {
-      const students = await choices("/lecturer/classes/" + row.id + "/students", signal);
+      const students = await remote.students(row.id);
       if (signal.aborted || version !== revision) return;
-      roster.replaceChildren(...students.map(student => gradeRow(student, grades)));
+      roster.replaceChildren(...students.map(student => gradeRow(student, remote)));
       if (!students.length) roster.append(notice("No students in this class."));
     } catch (error) {
       if (signal.aborted || version !== revision) return;
@@ -47,7 +44,7 @@ export function lecturerView(root, signal, current) {
     list.replaceChildren(notice("Loading assigned classes…"));
     detail.replaceChildren();
     try {
-      const rows = await choices("/lecturer/classes", signal, { is_current: current, ...Object.fromEntries(new FormData(filters)) });
+      const rows = await remote.classes(current, Object.fromEntries(new FormData(filters)));
       if (signal.aborted || version !== revision) return;
       list.replaceChildren();
       if (!rows.length) {

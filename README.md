@@ -58,11 +58,11 @@ database/
 frontend/
 ├── index.html            # Portal entry point
 ├── app.js                # Session, navigation and screen wiring
-├── shared/               # API client, reusable views, accounts and grade schema
+├── shared/               # HTTP client, session, lists, accounts and grade schema
 ├── student/              # Registration, sidebar and history
 ├── lecturer/             # Class selection, roster and grade entry
 ├── manager/              # Management forms, class periods and reports
-│   └── imports/          # Upload UI, import schema and spreadsheet parsing
+│   └── imports/          # Upload UI, import API, row validation and spreadsheet parsing
 ├── styles/               # Portal CSS
 └── vendor/               # Local Bootstrap CSS
 ```

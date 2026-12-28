@@ -1,25 +1,26 @@
-import { api, choices } from "../../shared/api.js";
-import { button, element, field, notice, table } from "../../shared/ui.js";
+import { importApi } from "./import-api.js";
+import { importPanel, previewTable } from "./import-view.js";
+import { button, element, notice } from "../../shared/ui.js";
 import { readFile } from "./spreadsheet.js";
-import { templates, records, payload, RowError } from "./import-schema.js";
+import { templates, records, rowValues, departmentId, offeringIds, findOffering, lecturerId, RowError } from "./import-schema.js";
+
+// Validate the row before loading its reference data. Class lecturers depend on the matched offering.
+export async function payload(key, data, remote) {
+  const body = rowValues(key, data);
+  if (key === "catalog") {
+    body.department_id = departmentId(await remote.departments(), data.department);
+  } else if (key === "offerings") {
+    Object.assign(body, offeringIds(await remote.courses(), await remote.terms(), data));
+  } else {
+    const offering = findOffering(await remote.offerings(), data);
+    body.offering_id = offering.id;
+    body.lecturer_id = lecturerId(await remote.lecturers(offering.course_id), data.lecturer_code);
+  }
+  return body;
+}
 
 export function importForm(root, key, resource, signal, back) {
-  const { required, optional, help } = templates[key];
-  const columns = [...required, ...optional];
-  const panel = element("div", "panel p-3 mb-3");
-  const link = element("a", "btn btn-outline-secondary", "Download CSV template");
-  link.download = resource + ".csv";
-  link.href = "data:text/csv;charset=utf-8," + encodeURIComponent("\uFEFF" + columns.join(",") + "\r\n");
-  const picker = field("spreadsheet", "Excel (.xlsx) or CSV (.csv)", { type: "file", accept: ".xlsx,.csv" });
-  const input = picker.querySelector("input");
-  const feedback = element("div");
-  const preview = element("div");
-  const actions = element("div", "d-flex flex-wrap gap-2 mt-3");
-  actions.append(button("Back to list", () => back()), link);
-  panel.append(element("p", "", help), element("p", "small", "Required columns: " + required.join(", ")),
-    element("p", "small", "First sheet only · Plain values · UTF-8 CSV · 2 MB · Up to 500 rows. Format codes as text to preserve leading zeros."),
-    picker, actions);
-  root.append(panel, feedback, preview);
+  const { input, feedback, preview, columns } = importPanel(root, resource, templates[key], back);
   input.addEventListener("change", async () => {
     feedback.replaceChildren();
     preview.replaceChildren();
@@ -29,15 +30,11 @@ export function importForm(root, key, resource, signal, back) {
     feedback.append(notice("Checking rows…"));
     try {
       const rows = records(key, await readFile(file));
-      const cache = new Map();
-      async function lookup(path, filters) {
-        if (!cache.has(path)) cache.set(path, await choices(path, signal, filters));
-        return cache.get(path);
-      }
+      const remote = importApi(signal);
       for (const row of rows) {
         if (signal.aborted) return;
         if (!row.error) {
-          try { row.body = await payload(key, row.data, lookup); }
+          try { row.body = await payload(key, row.data, remote); }
           catch (error) {
             if (!(error instanceof RowError)) throw error;
             row.error = error.message;
@@ -53,26 +50,25 @@ export function importForm(root, key, resource, signal, back) {
         const submit = button("Create " + ready.length + (ready.length === 1 ? " record" : " records"), async () => {
           submit.remove();
           input.disabled = true;
-          try { await saveRows(resource, ready, rows.length - ready.length, signal, summary); }
+          try { await saveRows(remote, resource, ready, rows.length - ready.length, signal, summary); }
           finally { input.disabled = false; }
         }, true);
         feedback.append(submit);
       }
-      preview.append(table([["Row", "number"], ["Result", "result"],
-        ...columns.map(name => [name.replaceAll("_", " "), row => row.data[name]])], rows));
+      preview.append(previewTable(rows, columns));
     } catch (error) {
       if (!signal.aborted) feedback.replaceChildren(notice(error.message, true));
     } finally { input.disabled = false; }
   });
 }
 
-async function saveRows(resource, ready, skipped, signal, summary) {
+async function saveRows(remote, resource, ready, skipped, signal, summary) {
   let created = 0, failed = 0;
   for (const [index, row] of ready.entries()) {
     if (signal.aborted) return;
     row.result.textContent = "Saving…";
     try {
-      await api("/manager/" + resource, { method: "POST", body: row.body, signal });
+      await remote.create(resource, row.body);
       row.result.textContent = "Created";
       row.result.className = "text-success";
       created++;
