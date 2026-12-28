@@ -117,7 +117,7 @@ def test_course_request_search_does_not_change_term_credits(term):
     page = get(9, "/course-requests", term_id=term, q="it30", limit=1, offset=1)
     assert page["total"] == 2 and page["term_credits"] == 10
     assert [(r["course_code"], r["credits"], r["term_id"]) for r in page["items"]] == [("IT3020", 4, term)]
-    assert get(9, "/course-requests", term_id=term, q="Cấu trúc")["items"][0]["course_code"] == "IT3020"
+    assert get(9, "/course-requests", term_id=term, q="Data Structures")["items"][0]["course_code"] == "IT3020"
     for literal in ("%", "_", "[", "' OR 1=1 --"):
         page = get(9, "/course-requests", term_id=term, q=literal)
         assert (page["items"], page["total"], page["term_credits"]) == ([], 0, 10)
