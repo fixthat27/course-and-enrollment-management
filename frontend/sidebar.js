@@ -12,6 +12,30 @@ function group(title, rows) {
   return box;
 }
 
+// Course switcher for Class requests. Each group is [heading, [{ id, code, title, detail }]].
+export function coursePicker(root, groups, credits, current, choose) {
+  const refocus = root.contains(document.activeElement);
+  const panel = element("div", "course-picker");
+  panel.append(element("h2", "", "Your courses"),
+    element("p", "", credits + " of 25 course credits selected this term"));
+  for (const [heading, courses] of groups) {
+    if (!courses.length) continue;
+    const box = element("section");
+    box.append(element("h3", "", heading));
+    for (const course of courses) {
+      const item = button("", () => choose(course.id));
+      item.className = "course-item";
+      if (course.id === current) item.setAttribute("aria-current", "true");
+      item.append(element("strong", "", course.code), element("span", "", course.title));
+      if (course.detail) item.append(element("small", "", course.detail));
+      box.append(item);
+    }
+    panel.append(box);
+  }
+  root.replaceChildren(panel);
+  if (refocus) root.querySelector("[aria-current]")?.focus();
+}
+
 // Shows the student's own records for the current term. It never offers a write action.
 export async function registeredCourses(root, term, signal, open) {
   const query = { term_id: term.id };

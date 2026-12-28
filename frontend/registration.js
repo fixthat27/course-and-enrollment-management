@@ -1,17 +1,22 @@
 import { api, choices } from "./api.js";
-import { badge, button, card, count, courseLabel, displayTime, element, field, listSort, meeting, notice, submitOnce, table, termLabel, weekdays } from "./ui.js";
+import { badge, button, count, courseLabel, displayTime, element, field, listSort, meeting, notice, searchText, submitOnce, table, termLabel, weekdays } from "./ui.js";
+import { coursePicker } from "./sidebar.js";
 import { screens } from "./views.js";
 
 const courses = "/student/course-requests";
 const classes = "/student/class-requests";
 
-export async function registrationView(root, key, signal) {
-  const info = element("div");
+export async function registrationView(root, key, signal, { head, sidebar }) {
+  const info = element("div", key === "classes" ? "window-line" : "");
   const feedback = element("div", "feedback");
   let body = element("div");
   body.append(notice("Loading…"));
   root.append(info, feedback, body);
-  let term, expiry, courseRefresh, busy = false;
+  if (key === "classes") {
+    info.setAttribute("role", "status");
+    head.append(info);
+  }
+  let viewed, term, expiry, courseRefresh, busy = false;
   // Kept across reloads, so a selection does not reset the user's search.
   let requestSort = "department", offeringQuery = {}, requestSearch = "", requestStatus = "";
   let queue = Promise.resolve();
@@ -23,9 +28,17 @@ export async function registrationView(root, key, signal) {
 
   function showWindow() {
     const open = available();
-    const label = phase === "course" ? "Course" : "Class";
-    const boundary = open ? "open until " + displayTime(end()) + " (UTC+7)" : "closed";
-    info.replaceChildren(notice(termLabel(term) + " · " + label + " registration " + boundary));
+    if (phase === "class") {
+      const start = term.class_reg_start;
+      const boundary = !end() ? "No registration period is set"
+        : (open ? "Closes " : Date.now() < Date.parse(start) ? "Opens " : "Closed on ")
+          + displayTime(!open && Date.now() < Date.parse(start) ? start : end()) + " (Vietnam time)";
+      info.replaceChildren(element("span", "", termLabel(term)),
+        badge(open ? "Open" : "Closed", open ? "good" : "neutral"), element("strong", "", boundary));
+    } else {
+      const boundary = open ? "open until " + displayTime(end()) + " (UTC+7)" : "closed";
+      info.replaceChildren(notice(termLabel(term) + " · Course registration " + boundary));
+    }
     if (!open) {
       for (const control of body.querySelectorAll("[data-write]")) control.disabled = true;
       if (end() && term[phase + "_reg_open"]) {
@@ -137,23 +150,6 @@ export async function registrationView(root, key, signal) {
     body.append(rows.length ? selections : notice("Select courses in Course offerings."));
   }
 
-  function filterRequests(container, label, selector) {
-    const filter = field("request_search", label, { type: "search" });
-    const input = filter.querySelector("input");
-    filter.classList.add("mb-3");
-    const apply = () => {
-      requestSearch = input.value;
-      const text = input.value.trim().toLocaleLowerCase("vi");
-      for (const item of container.querySelectorAll(selector)) {
-        item.hidden = !item.textContent.toLocaleLowerCase("vi").includes(text);
-      }
-    };
-    input.value = requestSearch;
-    input.addEventListener("input", apply);
-    apply();
-    container.prepend(filter);
-  }
-
   function timetable(items) {
     if (!items.length) {
       body.append(notice("No confirmed classes yet. Classes appear here once their seats are assigned."));
@@ -191,50 +187,143 @@ export async function registrationView(root, key, signal) {
     body.append(week);
   }
 
-  function classBox(row, items, occupied) {
+  function classTable(row, items, occupied) {
     const locked = row.class_request_status === "Locked";
     const chosen = row.class_request_id != null;
-    const box = card(courseLabel(row), chosen ? "" : "Choose one class");
-    box.classList.add("choice", locked ? "done" : chosen ? "waiting" : "needed");
-    if (chosen) box.firstChild.append(" ", badge(row.class_request_status));
-    body.append(box);
     const path = classes + "/" + row.class_request_id;
-    if (!items.length) box.append(notice("No open classes."));
-    const visible = items.some(item => item.id === row.class_id);
-    if (chosen && !visible) {
-      box.append(notice("Your class is no longer listed. " + row.class_code + " · " + row.class_request_status));
-      if (!locked) box.append(action("Remove", path, "DELETE", undefined, "Class selection removed."));
-    }
-    for (const item of items) {
-      const current = row.class_id === item.id;
-      const style = current ? (locked ? "confirmed" : "chosen") : chosen ? "muted-choice" : "";
-      const line = element("div", "class-line " + style);
-      const label = element("div");
-      label.className = "class-facts";
-      const seats = element("div", item.remaining_seats > 0 ? "seats" : "seats full");
-      seats.append(element("strong", "", item.remaining_seats > 0 ? count(item.remaining_seats, "seat") + " left" : "Full"),
-        element("small", "", item.enrolled_count + " / " + item.capacity + " enrolled"));
-      label.append(element("strong", "code", item.class_code + (current ? " · " + row.class_request_status : "")),
-        element("div", "", meeting(item)), element("div", "", [item.lecturer_name, item.room].filter(Boolean).join(" · ")), seats);
-      const tools = element("div", "row-actions");
+    const stack = (main, detail) => {
+      const cell = element("div");
+      cell.append(main, element("small", "", detail));
+      return cell;
+    };
+    const choice = item => {
+      if (row.class_id === item.id) {
+        const remove = action("Remove", path, "DELETE", undefined, "Class selection removed.");
+        remove.setAttribute("aria-label", "Remove " + item.class_code);
+        return remove;
+      }
       const conflict = occupied.find(other => other.offering_id !== row.offering_id &&
         other.day_of_week === item.day_of_week && item.start_time < other.end_time && other.start_time < item.end_time);
-      const canChoose = !conflict && item.status === "Open" && item.remaining_seats > 0;
-      if (locked) {
-        if (!current) { line.inert = true; line.setAttribute("aria-disabled", "true"); }
-      } else if (current) {
-        tools.append(action("Remove", path, "DELETE", undefined, "Class selection removed."));
-      } else if (conflict) {
-        tools.append(notice("Overlaps " + conflict.class_code));
-      } else {
-        tools.append(action(!canChoose ? (item.status !== "Open" ? "Closed" : "Full") : chosen ? "Switch" : "Select",
-          chosen ? path : classes, chosen ? "PATCH" : "POST",
-          chosen ? { class_id: item.id } : { course_request_id: row.course_request_id, class_id: item.id },
-          "Class selected. Seats are assigned at the deadline in selection order.", canChoose));
-      }
-      line.append(label, tools);
-      box.append(line);
+      const reasons = [conflict && "Overlaps " + conflict.class_code + ", " + meeting(conflict),
+        item.status !== "Open" && "Class is closed", item.remaining_seats <= 0 && "Class is full"].filter(Boolean);
+      if (reasons.length) return stack(element("span", "unavailable", "Not available"), reasons.join(". "));
+      const select = action(chosen ? "Switch" : "Select", chosen ? path : classes, chosen ? "PATCH" : "POST",
+        chosen ? { class_id: item.id } : { course_request_id: row.course_request_id, class_id: item.id },
+        item.class_code + " selected. Seats are assigned at the deadline in selection order.");
+      select.setAttribute("aria-label", (chosen ? "Switch to " : "Select ") + item.class_code);
+      return chosen ? stack(select, "Resets your priority") : select;
+    };
+    const columns = [
+      ["Class code", item => {
+        const cell = element("div", "class-code", item.class_code);
+        if (row.class_id === item.id) cell.append(badge(row.class_request_status));
+        return cell;
+      }],
+      ["Schedule", item => element("strong", "", meeting(item))],
+      ["Room and lecturer", item => stack(item.room ?? "No room yet", item.lecturer_name ?? "No lecturer yet")],
+      ["Seats left", item => stack(element("strong", item.remaining_seats > 0 ? "seats-open" : "",
+        item.remaining_seats > 0 ? item.remaining_seats + " left" : "Full"),
+      item.enrolled_count + " of " + item.capacity + " taken")],
+    ];
+    if (!locked) columns.push(["Action", choice]);
+    const list = table(columns, items);
+    list.classList.add("class-table");
+    list.setAttribute("aria-label", "Classes for " + courseLabel(row));
+    items.forEach((item, i) => {
+      if (row.class_id === item.id) list.querySelector("tbody").rows[i].className = locked ? "confirmed" : "chosen";
+    });
+    return list;
+  }
+
+  function classPanel(row, items, hits, occupied, showAll) {
+    const locked = row.class_request_status === "Locked";
+    const chosen = row.class_request_id != null;
+    const panel = element("section", "class-panel");
+    const title = element("h2", "", courseLabel(row));
+    if (chosen) title.append(" ", badge(row.class_request_status));
+    const rule = " Seats are assigned automatically at the deadline, in selection order.";
+    const state = locked ? "Your seat in " + row.class_code + " is confirmed. It can no longer be changed."
+      : chosen ? row.class_code + (available() ? " is waiting for the deadline and has no seat yet." + rule : " is selected but has no confirmed seat.")
+      : available() ? "No class chosen yet. Choosing a class does not hold a seat." + rule : "No class chosen.";
+    panel.append(title, element("p", "class-state", state));
+    if (chosen && !items.some(item => item.id === row.class_id)) {
+      const missing = notice(row.class_code + " is not in this list because it is no longer open. ");
+      if (!locked) missing.append(action("Remove", classes + "/" + row.class_request_id, "DELETE", undefined, "Class selection removed."));
+      panel.append(missing);
     }
+    if (hits.length < items.length) {
+      const partial = element("p", "matches", "Showing " + hits.length + " of " + count(items.length, "class") + ". ");
+      partial.setAttribute("role", "status");
+      partial.append(button("Show all classes", showAll));
+      panel.append(partial);
+    }
+    if (hits.length) panel.append(classTable(row, hits, occupied));
+    else if (!items.length) panel.append(notice("This course has no open classes right now."));
+    return panel;
+  }
+
+  // One course at a time. The sidebar switches courses, and small screens use the Course list instead.
+  function classScreen(rows, groups, credits) {
+    const occupied = rows.map((row, i) => row.enrollment_status !== "Dropped" &&
+      groups[i].find(item => item.id === row.class_id)).filter(Boolean);
+    const stages = [["No class chosen", row => row.class_request_id == null],
+      ["Selected, no seat yet", row => row.class_request_status === "Selected"],
+      ["Locked, seat confirmed", row => row.class_request_status === "Locked"]];
+    const tools = element("div", "class-tools");
+    const course = field("course", "Course", { options: [""] });
+    const search = field("request_search", "Find a course, class or lecturer", { type: "search", value: requestSearch });
+    const order = field(...listSort);
+    const list = element("div");
+    const [picker, input, sort] = [course, search, order].map(item => item.querySelector("select, input"));
+    course.className = "course-choice";
+    // The sort applies to the courses and to the classes inside each course.
+    sort.value = requestSort;
+    sort.addEventListener("change", async () => {
+      requestSort = sort.value;
+      await load();
+      body.querySelector('[name="sort"]')?.focus();
+    });
+    const clear = () => { input.value = requestSearch = ""; draw(); input.focus(); };
+    const choose = id => {
+      viewed = id;
+      draw();
+      if (list.getBoundingClientRect().top < 0) list.scrollIntoView();
+    };
+    function draw() {
+      const text = searchText(requestSearch);
+      const has = value => searchText(value).includes(text);
+      const found = stages.map(([heading, belongs]) => [heading, rows.flatMap((row, i) => {
+        if (!belongs(row)) return [];
+        const whole = has(courseLabel(row));
+        const hits = whole ? groups[i] : groups[i].filter(item => [item.class_code, item.lecturer_name, item.room].some(has));
+        return whole || hits.length || (row.class_code && has(row.class_code)) ? [{ row, items: groups[i], hits }] : [];
+      })]);
+      const matches = found.flatMap(([, entries]) => entries);
+      const current = matches.find(entry => entry.row.course_request_id === viewed) ?? matches[0];
+      viewed = current?.row.course_request_id ?? viewed;
+      const options = found.map(([heading, entries]) => [heading, entries.map(({ row, items }) => {
+        const own = items.find(item => item.id === row.class_id);
+        return { id: row.course_request_id, code: row.course_code, title: row.title,
+          detail: row.class_code && row.class_code + (own ? ", " + meeting(own) : "") };
+      })]);
+      coursePicker(sidebar, options, credits, current?.row.course_request_id, choose);
+      picker.replaceChildren(...options.filter(([, items]) => items.length).map(([heading, items]) => {
+        const group = element("optgroup");
+        group.label = heading;
+        group.append(...items.map(item => new Option(item.code + " · " + item.title, item.id)));
+        return group;
+      }));
+      picker.disabled = !current;
+      if (current) {
+        picker.value = current.row.course_request_id;
+        list.replaceChildren(classPanel(current.row, current.items, current.hits, occupied, clear));
+      } else list.replaceChildren(notice("No course, class or lecturer matches “" + requestSearch.trim() + "”."), button("Clear search", clear));
+    }
+    picker.addEventListener("change", () => choose(Number(picker.value)));
+    input.addEventListener("input", () => { requestSearch = input.value; draw(); });
+    tools.append(course, search, order);
+    body.append(tools, list);
+    draw();
   }
 
   async function refresh() {
@@ -245,7 +334,12 @@ export async function registrationView(root, key, signal) {
     body = element("div");
     try {
       [term] = await choices("/terms", signal, { is_current: true });
-      if (!term) { info.replaceChildren(); body.replaceChildren(notice("No current term. Registration is closed.")); return; }
+      if (!term) {
+        info.replaceChildren();
+        body.replaceChildren(notice("No current term. Registration is closed."));
+        if (key === "classes") sidebar.replaceChildren(element("p", "sidebar-note", "No current term"));
+        return;
+      }
       if (key === "schedule") {
         const items = await choices("/student/schedule", signal, { term_id: term.id });
         info.replaceChildren(element("p", "hint", termLabel(term) + " · " + count(items.length, "class")));
@@ -261,7 +355,7 @@ export async function registrationView(root, key, signal) {
         if (!next.items.length) break;
         rows.push(...next.items);
       }
-      if (key !== "offerings" && rows.length) {
+      if (key === "courses" && rows.length) {
         const order = field(...listSort);
         const select = order.querySelector("select");
         select.value = requestSort;
@@ -274,14 +368,19 @@ export async function registrationView(root, key, signal) {
       else if (key === "courses") await courseRequests(rows, first.term_credits);
       else {
         const locked = rows.filter(row => row.status === "Locked");
-        if (rows.length > locked.length) {
-          body.append(notice("Courses appear here after automatic confirmation at the course deadline."));
+        const pending = rows.length - locked.length;
+        if (pending) {
           const delay = Date.parse(term.course_reg_end) - Date.now() + 12000;
           if (delay > 0 && delay < 2147483647) courseRefresh = setTimeout(load, delay);
-        } else if (!locked.length) body.append(notice("Select courses in Course offerings first."));
-        if (locked.length && available()) body.append(element("p", "hint", "Seats are assigned at the class deadline in selection order. Switching resets your priority."));
-        if (locked.length && term.class_reg_end && Date.now() >= Date.parse(term.class_reg_end)) {
-          body.append(notice("Only Locked classes are confirmed. Selected classes have no confirmed seat."));
+        }
+        if (!locked.length) {
+          sidebar.replaceChildren(element("p", "sidebar-note", "No courses ready for class selection"));
+          const next = element("a", "", pending ? "View your course requests" : "Browse course offerings");
+          next.href = pending ? "#courses" : "#offerings";
+          body.append(notice(pending ? "Your courses appear here once they are confirmed at the course deadline"
+            + (term.course_reg_end ? ", " + displayTime(term.course_reg_end) + " (Vietnam time)." : ".")
+            : "You have no courses this term. Select a course first."), next);
+          return;
         }
         const groups = await Promise.all(locked.map(row =>
           choices("/offerings/" + row.offering_id + "/classes", signal)));
@@ -291,13 +390,19 @@ export async function registrationView(root, key, signal) {
           const collator = new Intl.Collator("vi");
           for (const items of groups) items.sort((a, b) => collator.compare(a[field], b[field]));
         }
-        const occupied = locked.map((row, i) => row.enrollment_status !== "Dropped" &&
-          groups[i].find(item => item.id === row.class_id)).filter(Boolean);
-        locked.forEach((row, i) => classBox(row, groups[i], occupied));
-        if (locked.length > 1) filterRequests(body, "Find a course, class or lecturer", ".record");
+        if (signal.aborted) return;
+        classScreen(locked, groups, first.term_credits);
+        if (pending) body.append(element("p", "hint", count(pending, "more course") +
+          (pending === 1 ? " appears" : " appear") + " here after confirmation at the course deadline."));
       }
-    } catch (error) { if (!signal.aborted) body.replaceChildren(notice(error.message, true)); }
-    finally { shown.replaceWith(body); }
+    } catch (error) {
+      if (signal.aborted) return;
+      body.replaceChildren(notice(error.message, true));
+      if (key === "classes") {
+        body.append(button("Try again", load));
+        sidebar.replaceChildren(element("p", "sidebar-note", "Courses are unavailable right now."));
+      }
+    } finally { shown.replaceWith(body); }
   }
   await load();
 }

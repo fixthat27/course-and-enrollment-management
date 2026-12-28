@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Student history regression test</title>
+<main></main>
+<pre id="result">Running</pre>
+<script type="module">
+import { historyView } from "../../../frontend/learning.js";
+
+const root = document.querySelector("main");
+const result = document.querySelector("#result");
+const pending = [];
+window.fetch = () => new Promise(resolve => pending.push(resolve));
+async function reply(status, items = []) {
+  pending.shift()({ status, ok: status === 200, json: async () => ({ items, total: items.length }) });
+  await new Promise(resolve => setTimeout(resolve, 0));
+}
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+function input(name, value) {
+  const field = root.querySelector("[name=" + name + "]");
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+function click(label) {
+  [...root.querySelectorAll("button")].find(button => button.textContent === label).click();
+}
+function checkError() {
+  check(root.querySelector('[role="alert"]')?.textContent.includes("503") &&
+    root.textContent.includes("Try again"), "Filtering lost the error or retry button");
+}
+
+try {
+  historyView(root, new AbortController().signal);
+  await reply(503);
+  input("q", "IT");
+  checkError();
+  click("More filters");
+  input("progress_score", "0");
+  checkError();
+  click("Clear filters");
+  checkError();
+  click("Try again");
+  input("q", "IT");
+  check(root.textContent.includes("Loading previous terms"), "Filtering hid the loading indicator");
+  const row = { term_id: 2, academic_year: 2025, semester: 2, credit: 3, progress_score: 0 };
+  await reply(200, [{ ...row, course_code: "IT1" }, { ...row, course_code: "EE2" }]);
+  check(root.querySelectorAll("tbody tr").length === 1 && root.textContent.includes("IT1"),
+    "Retry did not apply the current search");
+  const sort = root.querySelector("[name=sort]");
+  sort.value = "name";
+  sort.dispatchEvent(new Event("change"));
+  await reply(503);
+  sort.value = "code";
+  sort.dispatchEvent(new Event("change"));
+  checkError();
+  click("Clear filters");
+  checkError();
+  click("Try again");
+  await reply(200);
+  check(root.textContent.includes("No earlier terms yet"), "Expected a successful empty response");
+  result.textContent = "PASS";
+} catch (error) {
+  result.textContent = "FAIL " + error.message;
+}
+</script>

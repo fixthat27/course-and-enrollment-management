@@ -112,6 +112,8 @@ export function submitOnce(form, handler) {
   });
 }
 
+// Accents and case do not matter when a student searches, so "co so" finds "Cơ sở".
+export const searchText = value => (value ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("đ", "d").trim();
 export const termLabel = row => row.academic_year + " · Semester " + row.semester;
 export const courseLabel = row => row.course_code + " · " + (row.title ?? row.course_name);
 export const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
