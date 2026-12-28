@@ -67,6 +67,15 @@ frontend/
 └── vendor/               # Local Bootstrap CSS
 ```
 
+Larger frontend screens are split by responsibility:
+
+| File | Responsibility |
+| --- | --- |
+| `*-api.js` | Requests to the backend: paths, methods and payload wrappers |
+| `*-schema.js` | Form checks, payload conversion and display rules. No DOM or requests, so Node can test them |
+| `*-view.js` | Build DOM elements from data and callbacks. No requests |
+| `registration.js`, `management.js`, `teaching.js` | Controllers: load data, connect the parts, handle saving, errors and timers |
+
 The [backend skill](docs/skills/course-enrollment-audit/SKILL.md) describes layer responsibilities and documentation standards. The [refactor map](docs/BACKEND_REFACTOR_MAP.md) lists the old and new locations of backend symbols.
 
 ## Setup
