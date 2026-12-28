@@ -1,8 +1,10 @@
 # Relational schema
 
-SQL Server 2022, main `9e705113d37cb0e9d548b5016a831f780389dbde`. The deployed catalog after scripts 01–10 contains 13 base tables and 19 foreign keys. All objects below use dbo. The fresh schema already includes the windows and weights from migration 001. Its temporary mapping table is not part of the application.
+SQL Server 2022, main `e9a55fc4271550a65b48236a8ce475fe2a7edf4d`. The deployed catalog after scripts 01–10 contains 13 base tables and 19 foreign keys. All objects below use dbo. The fresh schema already includes the windows and weights from migration 001. Its temporary mapping table is not part of the application.
 
-[Overview](overview.svg) · [Full diagram](erd.svg) · [Editable Mermaid](erd.mmd)
+[Chen ERD](../../design/ERD.png) · [Relational diagram](../../design/Relational%20database.png) · [Physical keys and columns](erd.svg)
+
+The Chen diagram shows the intended business relationships. The SQL catalog below describes the physical constraints. For example, lecturer participation uses a junction table, and unique pairs alone cannot enforce every one-to-one business rule.
 
 Every table has a single id primary key. Each profile uses the corresponding Users.id as its primary key. The database allows zero or one row in each profile table per user. The account service must create exactly one profile matching the role. A nullable department permits an unaffiliated student or lecturer. A course requires a department.
 
