@@ -1,5 +1,4 @@
-import { api, choices } from "./api.js";
-import { button, element, field, notice, roles, statuses, submitOnce } from "./ui.js";
+import { button, element, field, notice, roles, statuses } from "./ui.js";
 
 export function profileButton(user, avatar, identity) {
   const trigger = element("button", "profile-button");
@@ -40,22 +39,7 @@ export function profileButton(user, avatar, identity) {
   return trigger;
 }
 
-export async function accountForm(root, id, signal, back) {
-  let account;
-  if (id) {
-    root.append(notice("Loading profile…"));
-    try { account = await api("/manager/users/" + id, { signal }); }
-    catch (error) {
-      if (!signal.aborted) root.replaceChildren(notice(error.message, true), button("Back", () => back()));
-      return;
-    }
-  }
-  let departments;
-  try { departments = await choices("/departments", signal); }
-  catch (error) {
-    if (!signal.aborted) root.replaceChildren(notice(error.message, true), button("Back", () => back()));
-    return;
-  }
+export function accountEditor(root, id, account, departments, back) {
   const form = element("form", "panel");
   const accountGrid = element("div", "form-grid");
   const profileGrid = element("div", "form-grid");
@@ -129,37 +113,5 @@ export async function accountForm(root, id, signal, back) {
   }
   showRoleFields();
   form.elements.role.addEventListener("change", showRoleFields);
-  submitOnce(form, async () => {
-    const values = Object.fromEntries(new FormData(form));
-    const body = {};
-    const changes = {};
-    for (const key of ["full_name", "dob", "gender", "status"]) {
-      const value = values[key] || null;
-      if (id ? value !== (account[key] ?? null) : value !== null) body[key] = value;
-    }
-    for (const input of profileGrid.querySelectorAll("input,select")) {
-      // The API rejects the whole PATCH if it contains an issued code, even an unchanged one.
-      if (input.disabled) continue;
-      const key = input.name === "profile_status" ? "status" : input.name;
-      let value = input.value || null;
-      if (value !== null && (input.type === "number" || key === "department_id")) value = Number(value);
-      if (id ? value !== (profile[key] ?? null) : value !== null) changes[key] = value;
-    }
-    if (Object.keys(changes).length) body.profile = changes;
-    if (!id) Object.assign(body, { role: values.role }, values.role === "Manager"
-      ? { email: values.email, password: values.password }
-      : { personal_email: values.personal_email });
-    if (!Object.keys(body).length) {
-      message.replaceChildren(notice("No changes to save."));
-      return;
-    }
-    message.replaceChildren(notice("Saving account…"));
-    try {
-      const saved = await api(id ? "/manager/users/" + id : "/manager/users", { method: id ? "PATCH" : "POST", body, signal });
-      if (!signal.aborted) back([id ? "Saved account" : "Tạo tài khoản thành công", saved.full_name,
-        saved.profile?.[saved.role.toLowerCase() + "_code"], !id && "Email đăng nhập: " + saved.email].filter(Boolean).join(" · "));
-    } catch (error) {
-      if (!signal.aborted) message.replaceChildren(notice(error.message, true));
-    }
-  });
+  return { form, message };
 }

@@ -1,12 +1,17 @@
-import { api, choices, session } from "./api.js";
-import { accountForm, profileButton } from "./accounts.js";
-import { managementTools, managementForm, managedResources } from "./management.js";
-import { button, element, notice, submitOnce, termLabel } from "./ui.js";
-import { listView, screens, archiveView } from "./views.js";
-import { registrationView } from "./registration.js";
-import { lecturerView, historyView } from "./learning.js";
-import { reportsView } from "./reports.js";
-import { registeredCourses } from "./sidebar.js";
+import { currentTerm as loadCurrentTerm, currentUser, login as signIn } from "./shared/session-api.js";
+import { session } from "./shared/api.js";
+import { profileButton } from "./shared/accounts-view.js";
+import { accountForm } from "./shared/accounts.js";
+import { managementTools, managementForm, managedResources } from "./manager/management.js";
+import { button, element, notice, submitOnce, termLabel } from "./shared/ui.js";
+import { screens } from "./shared/views.js";
+import { listView, archiveView } from "./shared/lists.js";
+import { registrationView } from "./student/registration.js";
+import { historyView } from "./student/learning.js";
+import { lecturerView } from "./lecturer/teaching.js";
+import { reportsView } from "./manager/reports.js";
+import { sidebarRecords } from "./student/records-api.js";
+import { registeredCourses } from "./student/sidebar.js";
 
 const menus = {
   student: ["catalog", "lecturers", "offerings", "courses", "classes", "schedule", "history"],
@@ -59,12 +64,15 @@ document.querySelector("#skip").addEventListener("click", event => {
 async function refreshShell() {
   const { signal } = view;
   try {
-    const [term] = await choices("/terms", signal, { is_current: true });
+    const term = await loadCurrentTerm(signal);
     if (signal.aborted) return;
     currentTerm.textContent = term ? termLabel(term) + " (Current)" : "No current term";
     // Class requests fills the sidebar with its own course list.
     if (workspace.dataset.page === "classes") return;
-    if (role === "student" && term) await registeredCourses(sidebar, term, signal, () => page("courses"));
+    if (role === "student" && term) {
+      const records = await sidebarRecords(term.id, signal);
+      if (!signal.aborted) registeredCourses(sidebar, records, () => page("courses"));
+    }
     else sidebar.replaceChildren();
   } catch (error) {
     if (!signal.aborted && workspace.dataset.page !== "classes") sidebar.replaceChildren(element("p", "sidebar-note", "Registered courses are unavailable right now."));
@@ -132,7 +140,7 @@ function page(key, { edit = false, id, success, action } = {}) {
 
 async function establishSession() {
   const token = session.token;
-  const user = await api("/auth/me");
+  const user = await currentUser();
   if (!token || token !== session.token) return;
   role = user.role.toLowerCase();
   if (!Object.hasOwn(menus, role)) throw new Error("This account role is not supported.");
@@ -178,7 +186,7 @@ submitOnce(form, async () => {
   feedback.className = "";
   feedback.textContent = "Signing in…";
   try {
-    const data = await api("/auth/login", { method: "POST", body: Object.fromEntries(new FormData(form)) });
+    const data = await signIn(Object.fromEntries(new FormData(form)));
     session.save(data.access_token);
     await establishSession();
   } catch (error) {

@@ -26,8 +26,8 @@ def _save(term_id, changes):
                 raise CommandError("Choose a semester after the current term")
         for name in ("class_reg_start", "class_reg_end"):
             value = values.get(name)
-            if value and (value.minute % 15 or value.second or value.microsecond):
-                raise CommandError("Class registration times must fall on a quarter hour")
+            if value and (value.second or value.microsecond):
+                raise CommandError("Class registration times must use whole minutes")
         for phase in ("course", "class"):
             start = effective[f"{phase}_reg_start"]
             end = effective[f"{phase}_reg_end"]

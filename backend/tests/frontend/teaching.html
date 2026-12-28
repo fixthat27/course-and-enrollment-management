@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecturer grade entry regression test</title>
+<link rel="stylesheet" href="../../../frontend/vendor/bootstrap/bootstrap.min.css">
+<link rel="stylesheet" href="../../../frontend/styles/styles.css">
+<main id="content"></main>
+<pre id="result">Running</pre>
+<script type="module">
+import { lecturerView } from "../../../frontend/lecturer/teaching.js";
+
+const root = document.querySelector("main");
+const result = document.querySelector("#result");
+const pending = [];
+window.fetch = (url, options) => new Promise(resolve => pending.push({ url, options, resolve }));
+const page = items => ({ items, total: items.length });
+const assignment = id => ({ id, class_code: "IT-" + id, course_code: "IT", title: "Database Lab",
+  day_of_week: 2, start_time: "06:45:00", end_time: "09:10:00", room: "D1", academic_year: 2026,
+  semester: 1, capacity: 80, enrolled_count: 2 });
+const student = id => ({ enrollment_id: id, student_code: "SV" + id, full_name: "Student " + id,
+  email: "student" + id + "@example.org", status: "Verified", progress_score: 0, final_score: null, letter_grade: null });
+function check(condition, message) {
+  if (!condition) throw Error(message);
+}
+async function reply(request, body, status = 200) {
+  request.resolve({ status, ok: status === 200, json: async () => body });
+  await new Promise(resolve => setTimeout(resolve, 0));
+}
+const forms = () => root.querySelectorAll(".grade-form");
+function input(index, value) {
+  const control = forms()[index].elements.final_score;
+  control.value = value;
+  control.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+try {
+  lecturerView(root, new AbortController().signal, true);
+  check(pending[0].url.searchParams.get("is_current") === "true", "Missing term filter");
+  await reply(pending.shift(), page([assignment(1), assignment(2)]));
+  const [first, second] = root.querySelectorAll(".course-item");
+  first.click();
+  second.click();
+  const older = pending.shift();
+  check(pending[0].url.pathname.endsWith("/classes/2/students"), "Wrong roster");
+  await reply(pending.shift(), page([student(11), student(12)]));
+  await reply(older, page([]));
+  check(forms().length === 2 && second.hasAttribute("aria-current"), "Stale response replaced the selected class");
+  check(forms()[0].elements.progress_score.value === "0" && !forms()[0].elements.final_score.value, "Null vs zero");
+  for (const value of ["-1", "10.01", "1.001"]) {
+    input(0, value);
+    forms()[0].requestSubmit();
+    check(!pending.length, "Invalid score submitted");
+  }
+  input(0, "8.75");
+  input(1, "10");
+  window.confirm = () => false;
+  first.click();
+  check(!pending.length && second.hasAttribute("aria-current"), "Lost an unsaved draft");
+  const save = () => forms()[0].querySelector('[type="submit"]').click();
+  save();
+  const patch = pending.shift();
+  check(patch.options.method === "PATCH" && patch.url.pathname.endsWith("/enrollments/11/grade") &&
+    patch.options.body === '{"final_score":8.75}', "Wrong PATCH");
+  first.click();
+  check(!pending.length, "Switched class during save");
+  await reply(patch, { error: { message: "Rejected" } }, 403);
+  check(forms()[0].textContent.includes("Rejected") && forms()[0].elements.final_score.value === "8.75", "Save error lost");
+  save();
+  const updated = { id: 11, status: "Verified", progress_score: 0, final_score: 8.75, letter_grade: "D" };
+  await reply(pending.shift(), updated);
+  check(forms()[1].elements.final_score.value === "10", "Save discarded another draft");
+  window.confirm = () => true;
+  forms()[0].querySelector('[type="button"]').click();
+  const complete = pending.shift();
+  check(complete.url.pathname.endsWith("/enrollments/11/complete") && complete.options.method === "POST" &&
+    complete.options.body === undefined, "Wrong completion request");
+  await reply(complete, { ...updated, status: "Completed" });
+  check(!forms()[0].querySelector("button") && forms()[0].elements.final_score.readOnly, "Completed enrollment editable");
+  first.click();
+  await reply(pending.shift(), {}, 503);
+  root.querySelector(".grade-list button").click();
+  await reply(pending.shift(), page([]));
+  check(root.textContent.includes("No students"), "Missing empty roster");
+  second.click();
+  await reply(pending.shift(), page([student(11), student(12)]));
+  result.textContent = "PASS";
+} catch (error) {
+  result.textContent = "FAIL " + error.message;
+}
+</script>

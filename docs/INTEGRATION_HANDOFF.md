@@ -97,7 +97,7 @@ and no migration is required. Response email is the generated login address.
 Student/Lecturer omit email, password and profile codes. Manager retains its
 email/password contract. Show student_code and lecturer_code as read-only on edit.
 Omit both from PATCH, including unchanged or null values, to avoid 422 INVALID_INPUT.
-Manager codes remain editable. The frontend owner must update frontend/accounts.js labels
+Manager codes remain editable. The frontend owner must update frontend/shared/accounts.js labels
 and role-specific payloads before integration. The old Student/Lecturer form
 payload returns 422. SMTP failure after commit leaves the account created and is
 logged using the account ID, without recipient or password.

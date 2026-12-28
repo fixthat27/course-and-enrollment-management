@@ -1,5 +1,4 @@
-import { api, choices } from "./api.js";
-import { button, count, element, weekdays } from "./ui.js";
+import { button, count, element, weekdays } from "../shared/ui.js";
 
 function group(title, rows) {
   const box = element("section");
@@ -37,10 +36,7 @@ export function coursePicker(root, groups, credits, current, choose) {
 }
 
 // Shows the student's own records for the current term. It never offers a write action.
-export async function registeredCourses(root, term, signal, open) {
-  const query = { term_id: term.id };
-  const first = await api("/student/course-requests", { signal, query: { ...query, limit: 100 } });
-  const meetings = await choices("/student/schedule", signal, query);
+export function registeredCourses(root, { first, meetings }, open) {
   const confirmed = new Set(meetings.map(row => row.class_code));
   const panel = element("details");
   panel.open = root.querySelector("details")?.open ?? matchMedia("(min-width: 961px)").matches;
