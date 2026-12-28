@@ -20,6 +20,8 @@
   --icon-lock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 015 0v2.5'/%3E%3C/svg%3E");
   --icon-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2l6.5 11.5h-13zM8 6.5v3M8 11.6v.1'/%3E%3C/svg%3E");
   --icon-minus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E");
+  --icon-eye: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+  --icon-eye-off: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M4 3l16 18'/%3E%3C/svg%3E");
 }
 body { background: linear-gradient(135deg, var(--tint), var(--page) 30rem) fixed; color: var(--ink); font-family: var(--sans); }
 [hidden] { display: none !important; }
@@ -55,6 +57,14 @@ h2, #content h1 { font: 600 1.375rem/1.3 var(--sans); color: var(--ink); text-wr
 #login h2 { margin: 0 0 8px; font-size: 1.75rem; }
 .intro { color: var(--quiet); margin-bottom: 32px; }
 #login input { margin-bottom: 20px; }
+.password-field { position: relative; }
+#login .password-field input { padding-right: 48px; }
+.password-field input::-ms-reveal { display: none; } /* Edge adds its own eye button. */
+#show-password { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 0; border-radius: 9px; background: none; color: var(--quiet); }
+#show-password::before { content: ""; display: block; width: 20px; height: 20px; margin: auto; background: currentColor; mask: var(--icon-eye) center / contain no-repeat; }
+#show-password[aria-pressed="true"]::before { mask-image: var(--icon-eye-off); }
+#show-password:hover { color: var(--brand); }
+#show-password:focus-visible { outline-offset: -4px; }
 .submit-login { width: 100%; }
 
 /* Controls */

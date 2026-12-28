@@ -22,6 +22,7 @@ const account = document.querySelector("#session");
 const currentTerm = document.querySelector("#term");
 const sidebar = document.querySelector("#registered");
 const feedback = document.querySelector("#login-message");
+const showPassword = document.querySelector("#show-password");
 let role;
 let view;
 let expiry;
@@ -164,6 +165,14 @@ async function establishSession() {
   if (menus[role].includes(requested)) page(requested, history.state ?? {});
   else page(menus[role][0]);
 }
+
+function revealPassword(show) {
+  form.elements.password.type = show ? "text" : "password";
+  showPassword.setAttribute("aria-pressed", show);
+}
+showPassword.addEventListener("click", () => revealPassword(form.elements.password.type === "password"));
+// Signing in or out resets the form, so the next person always starts with a hidden password.
+form.addEventListener("reset", () => revealPassword(false));
 
 submitOnce(form, async () => {
   feedback.className = "";
