@@ -9,9 +9,9 @@ Work from the project root and apply `AGENTS.md`. For an audit, deliver findings
 
 ## 1. Map structure and trace requests
 
-- Record the branch, commit and working-tree changes. Inventory tracked files and nested agent instructions. Inspect `README.md`, `docs/QUERY_DEVELOPMENT_WORKFLOW.md`, `docs/IDENTITY_MODULE.md` and `backend/requirements.txt`.
+- Record the branch, commit and working-tree changes. Inventory tracked files and nested agent instructions. Inspect `README.md`, `docs/QUERY_DEVELOPMENT_WORKFLOW.md` and `backend/requirements.txt`.
 - Start at `backend/app/main.py` and `backend/app/api.py`. Verify that imports and router registration work before treating a decorator as a live route. Trace HTTP → Pydantic and auth dependencies → service → parameterized repository SQL → SQL Server → response schema. Check error handling around dependency resolution as well as inside route handlers.
-- SQL Server setup lives in `database/script/01_database.sql` through `09_reports_analytics.sql`. Tests live in `backend/tests/{unit,integration}` and `database/tests`.
+- SQL Server setup lives in `database/script/01_database.sql` through `10_security_roles.sql`. Tests live in `backend/tests/{unit,integration,frontend}` and `database/tests`.
 
 ### Backend layout for implementation and review
 
@@ -45,9 +45,11 @@ backend/app/
     ├── registration/
     │   ├── course/
     │   ├── class/
+    │   ├── schedule/
+    │   ├── history/
     │   └── confirmation/      # both phase locks and the atomic enrollment write
     ├── reports/               # Manager demand, capacity, workload, enrollments and grade statistics
-    └── enrollment/            # scoped reads of official enrollments and grades
+    └── enrollment/            # enrollment reads, assigned rosters and grading
 ```
 
 Before moving code, map each source file and symbol to its destination. Keep package names in snake_case. Register each feature router in `app/api.py`, preserving the static route priority over overlapping dynamic paths. Inside a package named `class`, use relative imports. When importing that package from the registry, use `import_module` with the full module path.
@@ -67,23 +69,23 @@ In every `schemas.py`, put one short purpose docstring immediately below each sc
 
 ## 2. Check specification and runtime alignment
 
-- Read `docs/Course_Enrollment_Management_1.2.md`, especially FR-01–13, BR-01–20, §3.3–§7 and §9. Compare it with `design/Relational database.png`, checked-in DDL, constraints/indexes, seed, recorded team decisions, DTOs, actual OpenAPI and tests. Record conflicts with file/line, effect and decision owner. Check whether a decision applies to the exact scope of the conflict.
-- The team keeps the checked-in DDL as the physical schema (specification §1.5, which lists every difference from the ERD). Use DDL names: profile `id`, `LecturersCourseParticipations`, redundant request keys `StudentClassRequests.student_id` and `StudentEnrollments.course_request_id`. Because the DDL lacks single-column UNIQUE on `StudentClassRequests.course_request_id` and `StudentEnrollments.class_request_id`, verify that services enforce one child per parent under locks. Every enrollment status occupies a seat, including `Dropped` (BR-15). Keep proposed semantics explicit, such as transitions to `Studying`/`Dropped` and offering `Ongoing`/`Close`. Resolve schema/API/business conflicts through the approvals in `AGENTS.md`.
+- Read `docs/Course_Enrollment_Management_1.2.md`, especially FR-01–13, BR-01–20, sections 3–7 and 9. Compare it with `design/Relational database.png`, checked-in DDL, constraints/indexes, seed, recorded team decisions, DTOs, actual OpenAPI and tests. Record conflicts with file/line, effect and decision owner. Check whether a decision applies to the exact scope of the conflict.
+- The team keeps the checked-in DDL as the physical schema. Use DDL names: profile `id`, `LecturersCourseParticipations`, redundant request keys `StudentClassRequests.student_id` and `StudentEnrollments.course_request_id`. Because the DDL lacks single-column UNIQUE on `StudentClassRequests.course_request_id` and `StudentEnrollments.class_request_id`, verify that services enforce one child per parent under locks. Every enrollment status occupies a seat, including `Dropped` (BR-15). Keep proposed semantics explicit, such as transitions to `Studying`/`Dropped` and offering `Ongoing`/`Close`. Resolve schema/API/business conflicts through the approvals in `AGENTS.md`.
 - Trace enrollments through class request → course request → Student → User and class request → class → offering → course/term. Check whether the two branches refer to the same offering and whether redundant keys agree in the current DDL. Read the confirmation time from the class request lock timestamp. Check NULLs, one-to-many join multiplication, stable sorting and empty classes. Use SQL for aggregates.
 - For writes, verify object ownership, the allowed state transition, the matching offering, rollback and idempotency. Check that capacity edits and registration serialize on the same class row before reading occupancy. Record lock order, same-connection scope and retry behavior across both modules. Require two independent SQL Server connections to claim last-seat concurrency coverage. Keep schedule overlap and letter-grade policy tied to recorded decisions.
 
 ### Integration checks for the December 2026 decisions
 
-- Read docs/INTEGRATION_HANDOFF.md. Separate delivered endpoints from contracts owned by Thịnh, Trí and Khánh. Do not implement another owner's procedures or register unavailable routers. Preserve legacy lecturer write payloads. Check that exact lecturer-name catalog filtering is absent.
+- Read the API contract in section 6 of the specification. Separate delivered endpoints from contracts owned by Thịnh, Trí and Khánh. Do not implement another owner's procedures or register unavailable routers. Preserve legacy lecturer write payloads. Check that exact lecturer-name catalog filtering is absent.
 - Validate the one-current-term filtered index, both independent UTC windows, null pairing, the exclusive end boundary and Vietnam time conversion. Check automatic confirmation at each deadline, startup catch-up, class priority by selected_at then id, and unconfirmed drafts when full. Check schedule conflicts at selection, replacement and confirmation. Verify Student write enforcement separately from disabled buttons. Include Selected and Locked in the 25-credit limit under the Student lock.
 - Require both course weights without SQL defaults. Verify that service and set-based trigger reject weight changes immediately after creation, even without grades. Only unreferenced courses may be deleted and recreated. Grade writes must reread after the trigger and precede completion. Direct OUTPUT without INTO is incompatible with an enabled trigger on the same DML event.
-- Use 02–09 in an isolated empty courses fixture. Test the existing-database upgrade separately with a complete and incomplete mapping. Never replay demo data on populated databases. Check Q25, empty classes, all occupancy statuses, nulls, tied modes, rank ties, previous offerings and role visibility. Historical data uses is_current=0 independently of window expiry.
+- The courses fixture loads 02–09 in an empty database and the directory test applies 10. Substitute catalog_fixture.sql for 05 in integration tests. Never replay demo data on populated databases. Check Q25, empty classes, all occupancy statuses, nulls, tied modes, rank ties, previous offerings and role visibility. Historical data uses is_current=0 independently of window expiry.
 
 ## 3. Propose small, compatible extractions
 
-- Compare callers before extracting. Reuse `app/shared/database/rows.py` for dict mapping, `get_connection()` for connections and `transaction()` for existing command boundaries. Preserve connection and cursor ownership, lock hints, rollback boundaries, and parameter binding. Keep SQL identifier interpolation limited to code-owned allowlists.
+- Compare callers before extracting. Reuse `app/shared/database/rows.py` for dict mapping, `get_connection()` for connections and `transaction_cursor()` for existing command boundaries. Preserve connection and cursor ownership, lock hints, rollback boundaries, and parameter binding. Keep SQL identifier interpolation limited to code-owned allowlists.
 - Use `identity.auth.dependencies.get_current_user` for bearer identity and inspect `require_roles` for route-level role checks. Keep object scoping and transactional rechecks with the owning domain. Reuse `app/shared/http_errors.py` for existing error envelopes and `app/shared/database/errors.py` for shared SQL Server constraint classification. Preserve each route's status, error code, body and authentication headers through its HTTP adapter.
-- Compare pagination shapes, search semantics, PATCH omission versus explicit null, and legacy aliases before moving helpers. Extract common occupancy facts through the existing cursor only after the counting policy is approved. Keep capacity, assignment and grade policies visibly owned by their modules. Avoid generic CRUD base classes and cross-module repository dependencies that hide domain locks or checks.
+- Compare pagination shapes, search semantics, PATCH omission versus explicit null, and legacy aliases before moving helpers. Extract common occupancy facts through the existing cursor only under BR-15. Keep capacity, assignment and grade policies visibly owned by their modules. Avoid generic CRUD base classes and cross-module repository dependencies that hide domain locks or checks.
 
 ## 4. Verify progress and define the next milestone
 

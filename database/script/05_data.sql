@@ -1,5 +1,5 @@
 -- Default password for synthetic demo accounts: 123456
--- Fresh database only. See docs/HUST_SEED.md for sources, scenarios and checks.
+-- Fresh database only. See README.md for sources, scenarios and checks.
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
 BEGIN TRANSACTION;

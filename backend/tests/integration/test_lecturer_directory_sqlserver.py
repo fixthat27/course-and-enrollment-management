@@ -1,23 +1,9 @@
 """Integration contract on the existing rollback-only SQL Server fixture."""
-import re
-
-import pytest
-
 from test_courses_sqlserver import SCRIPTS, authorized_client, db, pytestmark
 
 
-@pytest.fixture
-def directory(db):
+def test_directory_contract(db):
     cursor = db.cursor()
-    for name in ("06_functions_thinh.sql", "07_views_thinh.sql"):
-        for batch in re.split(r"(?im)^GO\s*$", (SCRIPTS / name).read_text(encoding="utf-8")):
-            if batch.strip():
-                cursor.execute(batch)
-    return cursor
-
-
-def test_directory_contract(directory):
-    cursor = directory
     cursor.execute("UPDATE dbo.Users SET full_name=N'Đặng Test [%_]' WHERE id IN (4,5)")
     client = authorized_client(9)
 
@@ -55,7 +41,7 @@ def test_directory_contract(directory):
         cursor.execute("REVERT")
 
 
-def test_unassigned_lecturer_and_directory_sort(directory, monkeypatch):
+def test_unassigned_lecturer_and_directory_sort(db, monkeypatch):
     monkeypatch.setattr("app.modules.identity.manage_user.service.notify_account_created", lambda *args: None)
     created = authorized_client().post("/api/v1/manager/users", json={
         "role": "Lecturer", "full_name": "AAA Lecturer", "personal_email": "unassigned@example.org",

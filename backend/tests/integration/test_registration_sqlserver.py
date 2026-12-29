@@ -1,4 +1,6 @@
-"""Opt in only on a disposable local CEM_Registration_Test database with scripts 02–09 applied.
+"""Opt in only on a disposable local CEM_Registration_Test database with scripts 02–10 applied.
+
+Use catalog_fixture.sql in place of 05_data.sql as described in README.md.
 
 The two workers must see committed rows. Each test uses a fresh term and leaves its data
 for inspection. No database creation, reset or teardown is performed here.

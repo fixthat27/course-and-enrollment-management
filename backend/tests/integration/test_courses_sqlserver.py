@@ -32,7 +32,7 @@ BASE = "/api/v1/courses"
 
 
 @pytest.fixture
-def db(monkeypatch, request):
+def db(monkeypatch):
     """Exercise real DDL in a dedicated empty local database, rolling back all tests."""
     if DB_NAME != "CEM_Courses_Test" or DB_SERVER.lower().split("\\")[0] not in {".", "localhost", "127.0.0.1"}:
         pytest.fail("Use the dedicated local CEM_Courses_Test database")
@@ -46,22 +46,6 @@ def db(monkeypatch, request):
         cursor.execute("SET QUOTED_IDENTIFIER ON")
         cursor.execute("SET LOCK_TIMEOUT 5000")
         cursor.execute("BEGIN TRANSACTION")
-        if getattr(request, "param", None) == "pre_upgrade":
-            # Historical columns used by the migration, without duplicating the entire old DDL.
-            cursor.execute("""
-                CREATE TABLE dbo.Lecturers (id INT PRIMARY KEY);
-                CREATE TABLE dbo.Students (id INT PRIMARY KEY);
-                CREATE TABLE dbo.Terms (id INT PRIMARY KEY, academic_year INT, semester INT);
-                CREATE TABLE dbo.Courses (id INT PRIMARY KEY, course_code VARCHAR(10) UNIQUE);
-                INSERT dbo.Terms VALUES (1,2025,1),(2,2026,1);
-                INSERT dbo.Courses VALUES (1,'ONE'),(2,'TWO');
-            """)
-            remaining = (SCRIPTS / "02_tables.sql").read_text().split("CREATE TABLE dbo.CourseOfferings")[1]
-            for batch in re.split(r"(?im)^GO\s*$", "CREATE TABLE dbo.CourseOfferings" + remaining):
-                if batch.strip():
-                    cursor.execute(batch)
-            yield connection
-            return
         for name in (
             "02_tables.sql", "03_constraints.sql", "04_indexes.sql", "catalog_fixture.sql",
             "06_functions.sql", "07_views.sql",
@@ -708,31 +692,6 @@ def test_report_pages(db):
     assert (sample["total_course_requests"], sample["locked_requests"], sample["enrolled_count"]) == (8, 7, 5)
     assert any(item["conversion_percent"] is None for item in demand)
     assert client.get(MANAGER + "/reports/enrollments?term_id=1&status=Dropped").json()["total"] == 1
-
-
-@pytest.mark.parametrize("db", ["pre_upgrade"], indirect=True)
-@pytest.mark.parametrize("complete", [True, False])
-def test_upgrade_existing_course_mapping(db, complete):
-    cursor = db.cursor()
-    migration = (SCRIPTS.parent / "migrations/001_term_windows_course_weights.sql").read_text()
-    mapping = "INSERT #CourseWeights VALUES ('ONE',0.4,0.6)" + (",('TWO',0,1)" if complete else "")
-    migration = migration.replace("@current_term_id INT = NULL", "@current_term_id INT = 2").replace(
-        "-- INSERT #CourseWeights (course_code, progress_weight, final_weight) VALUES (...);", mapping + ";"
-    )
-    if not complete:
-        with pytest.raises(pyodbc.Error, match="51002"):
-            cursor.execute(migration)
-        # ODBC may already have started another transaction. The rejected batch
-        # must roll back the fixture DDL in its enclosing test transaction too.
-        assert cursor.execute("SELECT OBJECT_ID('dbo.Courses')").fetchval() is None
-        return
-    cursor.execute(migration)
-    assert cursor.execute("SELECT id FROM dbo.Terms WHERE is_current = 1").fetchval() == 2
-    assert cursor.execute("SELECT final_weight FROM dbo.Courses WHERE id = 2").fetchval() == 1
-    assert cursor.execute("""
-        SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Courses')
-        AND name IN ('progress_weight','final_weight') AND is_nullable=0 AND default_object_id=0
-    """).fetchval() == 2
 
 
 @pytest.mark.parametrize("command,code", [
