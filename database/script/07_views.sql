@@ -27,3 +27,28 @@ JOIN dbo.CourseOfferings o ON o.id = cl.offering_id
 JOIN dbo.Courses c ON c.id = o.course_id
 JOIN dbo.Terms t ON t.id = o.term_id;
 GO
+
+-- BR-15: all official enrollments occupy a seat, including Dropped.
+CREATE OR ALTER VIEW dbo.vw_ClassOccupancy AS
+SELECT cl.id AS class_id, cl.capacity, ISNULL(n.occupied, 0) AS enrolled_count,
+       cl.capacity - ISNULL(n.occupied, 0) AS remaining_seats
+FROM dbo.CourseClasses cl
+LEFT JOIN (
+    SELECT x.class_id, COUNT(*) AS occupied
+    FROM dbo.StudentClassRequests x JOIN dbo.StudentEnrollments e ON e.class_request_id=x.id
+    GROUP BY x.class_id
+) n ON n.class_id=cl.id;
+GO
+
+CREATE OR ALTER VIEW dbo.vw_PublicLecturers AS
+SELECT l.id, l.lecturer_code, u.full_name, u.email, d.name AS department_name,
+       (SELECT c.course_code, c.title
+        FROM dbo.LecturersCourseParticipations p
+        JOIN dbo.Courses c ON c.id = p.course_id
+        WHERE p.lecturer_id = l.id
+        ORDER BY c.course_code, c.id FOR JSON PATH) AS courses
+FROM dbo.Lecturers l
+JOIN dbo.Users u ON u.id = l.id
+LEFT JOIN dbo.Departments d ON d.id = l.department_id
+WHERE u.role = 'Lecturer' AND u.status = 'Active';
+GO

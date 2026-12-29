@@ -1,4 +1,4 @@
--- Run after 06_functions_thinh.sql and 07_views_thinh.sql in the application database.
+-- Run after 06_functions.sql and 07_views.sql in the application database.
 -- Deployment administrators manage role membership separately.
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
